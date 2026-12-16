@@ -1,3 +1,4 @@
+import {manoeuvre,transferPose} from './steering.js'
 import {civicSpecs} from './civic-fleet.js'
 import {serve} from './civic.js'
 import {taxes} from './utilities.js'
@@ -13,7 +14,7 @@ export const actions={visit:'Ghé mua sắm',exit:'Đi liên tỉnh',
 }
 const service={visit:'Đang mua sắm',exit:'Rời thành phố',collect:'Đang thu rác',unload:'Đang đổ rác',aid:'Sơ cứu',admit:'Đang điều trị',discharge:'Đã về nhà',rescue:'Đang chữa cháy',patrol:'Xử lý tin báo',study:'Đang học',work:'Đang làm việc',shop:'Chọn hàng',home:'Đã về nhà',load:'Đang bốc hàng',drop:'Đang dỡ hàng',
  export:'Dỡ hàng xuất',return:'Đã về bãi',bus:'Đón trả khách',board:'Chờ xe buýt',ride:'Đang trên xe'}
-const wait={visit:12,exit:1.5,collect:3,unload:5,aid:4,admit:36,discharge:3,rescue:9,patrol:6,study:90,load:4,drop:3,export:4,return:3,home:2,shop:5,bus:5,board:0,ride:0,work:30}
+const wait={visit:12,exit:1.5,collect:3,unload:5,aid:10,admit:30,discharge:3,rescue:21,patrol:18,study:90,load:4,drop:3,export:4,return:3,home:2,shop:5,bus:5,board:0,ride:0,work:30}
 export const minute=h=>String(Math.floor(h)%24).padStart(2,'0')+':'+String(Math.floor(h*60)%60).padStart(2,'0')
 export function status(v){
  if(!v)return 'Ở nhà'
@@ -33,12 +34,7 @@ export function status(v){
 const mix=n=>{n=Math.imul(n^(n>>>16),0x7feb352d);n=Math.imul(n^(n>>>15),0x846ca68b);return (n^(n>>>16))>>>0}
 const same=(a,b)=>a?.id===b?.id
 const stats=()=>({trips:0,delivered:0,imports:0,exports:0,sold:0,shifts:0,home:0,stockouts:0,produced:0,rides:0,orders:0,regional:0,passengers:0,throughCargo:0})
-function interpolate(a,b,t){
- const f=t*t*(3-2*t),angle=b.yaw-a.yaw
- return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,z:a.z+(b.z-a.z)*f,
-  yaw:a.yaw+Math.atan2(Math.sin(angle),Math.cos(angle))*f,pitch:0}
-}
-const savedFields=['special','base','patient','call','called','response','urgent','id','model','kind','plan','stage','state','pos','distance','speed','cruise','lane','targetLane','u','index','passed','wait','turn','brake','cargo','units','remaining','transfer','progress','pace','started','history','result','retry','alongRoad','boarded','crossing','shiftEnd','purchases','order','blockedAt','resume','legDistance','merchant','homeBound','departed','stopTime']
+const savedFields=['diverted','change','special','base','patient','call','called','response','urgent','id','model','kind','plan','stage','state','pos','distance','speed','cruise','lane','targetLane','u','index','passed','wait','turn','brake','cargo','units','remaining','transfer','progress','pace','started','history','result','retry','alongRoad','boarded','crossing','shiftEnd','purchases','order','blockedAt','resume','legDistance','merchant','homeBound','departed','stopTime']
 const numeric=n=>Number.isFinite(n)&&n>=0
 export class Journeys{
  get hour(){return (this.city.calendar%1)*24}
@@ -88,7 +84,7 @@ export class Journeys{
      this.block(v,true);continue
     }
     v.path=path;this.enter(v,row.index)
-    for(const k of ['lane','targetLane','u','pos','wait'])v[k]=row[k]
+    for(const k of ['lane','targetLane','u','pos','wait','change'])v[k]=row[k]
     if(row.joining&&v.next)v.join=connector(v.leg.a,v.lane,v.next.a,this.laneFor(path,v.index+1,v.model))
     this.cars.push(v)
    }else if(v.state==='walk'){
@@ -210,7 +206,7 @@ export class Journeys{
   const action=v.plan[v.stage]
   v.task=action.task;v.dest=this.places.get(action.id);v.reason=actions[v.task]
   v.walk=action.walk;v.path=[];v.index=0;v.join=null;v.wait=0;v.passed=false;v.clearance=0
-  v.legDistance=0;v.speed=0;v.turn=0;v.brake=false;v.crossing=false;v.waiting=false
+  v.diverted=false;v.change=null;v.legDistance=0;v.speed=0;v.turn=0;v.brake=false;v.crossing=false;v.waiting=false
   v.alongRoad=false;v.state='queue';v.retry=this.time
   if(!v.dest){v.dest={id:action.id,name:'Địa chỉ tạm ngắt',point:v.pos};return this.block(v,false)}
   if(v.task==='ride'){v.state='waiting';this.record(v,'Chờ xe buýt');return}
@@ -226,7 +222,7 @@ export class Journeys{
  }
  release(v){
   const moving=v.alongRoad
-  v.retry=this.time+.68
+  v.retry=this.time+(v.urgent?.24:.68);v.waitEntry=null
   const dest=this.places.get(v.plan[v.stage].id)
   if(!dest||!moving&&!this.places.has(v.origin.id))return this.block(v,moving)
   if(['parking','service','waiting','riding'].includes(v.resume)){
@@ -256,7 +252,7 @@ export class Journeys{
     v.alongRoad=false;this.walkers.push(v);return
    }
   }
-  if(this.cars.length>=this.maxCars)return
+  if(this.cars.length>=this.maxCars-(v.urgent?0:Math.min(12,Math.floor(this.maxCars*.05))))return
   let origin=v.origin
   if(moving){
    let best=14
@@ -267,32 +263,59 @@ export class Journeys{
    }
    if(!origin)return this.block(v,true)
   }
-  const path=this.map.route(origin,dest)||(moving&&this.map.route({...origin,direction:0},dest))
-  if(!path||path.some(p=>p.a.link.type===0&&v.width>2.12))return this.block(v,moving)
-  const first=path[0],lane=this.laneFor(path,0,v.model),entry=place(first.a,first.start,lane)
-  if(!this.gapAt(v,this.cars,first.a,lane,first.start,1.6)||
-    this.cars.some(o=>o.leg.a!==first.a&&Math.abs(o.pos.x-entry.x)<o.length+v.length&&distance(o.pos,entry)<(o.length+v.length)*.49+.22))return
-  const from=v.pos
-  v.path=path;this.enter(v,0);v.passed=false;v.clearance=0
+  const wide=v.width>2.12
+  const path=this.map.route(origin,dest,wide)||(moving&&this.map.route({...origin,direction:0},dest,wide))
+  if(!path)return this.block(v,moving)
+  const first=path[0],last=path.at(-1)
+  // Use different road positions for the door and the merge. On short
+  // frontage trips leave room for both entry and exit on the same link.
+  if(!dest.external)last.end-=Math.min(Math.max(12,v.length*1.55),(last.end-last.start)*(first===last?.38:.66))
+  const preferred=this.laneFor(path,0,v.model)
+  // Join next to the curb first if there is room to prepare for a later turn.
+  const outer=first.a.link.lanes-1
+  let lane=preferred
+  if(!moving&&!origin.external&&first.end-first.start>35+Math.abs(preferred-outer)*24)lane=outer
+  const run=first.end-first.start
+  const lead=moving||origin.external?0:Math.min(Math.max(11,v.length*1.45),run*.68)
+  const options=v.special&&!moving?[lead,lead*.72,Math.min(lead+7,run*.88),Math.min(lead+14,run*.91)]:[lead]
+  let entry,u
+  const lanes=v.urgent?[lane,...Array.from({length:first.a.link.lanes},(_,i)=>i).filter(j=>j!==lane)]:[lane]
+  search:for(const option of lanes)for(const d of options){
+   lane=option
+   u=first.start+d
+   if(!this.gapAt(v,this.cars,first.a,lane,u,1.6))continue
+   const p=place(first.a,u,lane)
+   if(this.cars.some(o=>o.leg.a!==first.a&&Math.abs(o.pos.x-p.x)<o.length+v.length&&
+     distance(o.pos,p)<(o.leg.a.link===first.a.link?(o.width+v.width)*.5+.15:(o.length+v.length)*.49+.22)))continue
+   entry=p;break search
+  }
+  if(!entry){
+   if(v.urgent&&!moving)v.waitEntry={a:first.a,lane:preferred,u:first.start+lead}
+   return
+  }
+  const from={...v.pos}
+  v.path=path;this.enter(v,0);v.lane=v.targetLane=lane;v.u=u;v.pos=entry;v.passed=false;v.clearance=0
   v.state='leaving';v.alongRoad=false;v.departed=this.time
   if(!moving&&origin.external){
    v.speed=first.a.link.kind.speed/3.6*v.cruise*.73;v.state='drive'
    this.cars.push(v);return
   }
-  v.transfer={from,to:v.pos,t:0,duration:Math.max(.75,distance(from,v.pos)/3.5)}
+  if(!moving)from.yaw=place(first.a,first.start,lane).yaw
+  v.transfer=manoeuvre(from,v.pos,true)
+  v.turn=Math.sign((entry.z-from.z)*Math.sin(from.yaw)-(entry.x-from.x)*Math.cos(from.yaw))
   v.pos=from;this.cars.push(v)
  }
  transfer(v,dt){
   const x=v.transfer
   x.t=Math.min(1,x.t+dt/x.duration)
-  const pos=interpolate(x.from,x.to,x.t)
-  v.distance+=distance(v.pos,pos);v.pos=pos
+  const pos=transferPose(x),ds=distance(v.pos,pos)
+  v.distance+=ds;v.speed=ds/dt;v.pos=pos
   if(x.t<1)return
   if(v.state==='parking')this.beginService(v)
   else v.state='drive'
  }
  beginService(v){
-  v.state='service';v.stopTime=this.time
+  v.state='service';v.speed=0;v.turn=0;v.stopTime=this.time
   if(v.urgent&&v.response==null)v.response=this.time-v.called
   v.remaining=['work','study'].includes(v.task)?Math.max(24,(v.shiftEnd-this.city.calendar)*720):wait[v.task]
   if(v.task==='work')this.staff.set(v.dest.id,(this.staff.get(v.dest.id)||0)+1)
@@ -304,8 +327,9 @@ export class Journeys{
   v.speed=0;v.brake=true;v.turn=0;v.wait=0;v.path=[];v.index=0
   if(v.walk||v.dest.external){this.beginService(v);return}
   const to=entrance(this.map,v.dest,true)
-  to.yaw=v.pos.yaw
-  v.state='parking';v.transfer={from:v.pos,to,t:0,duration:Math.max(1.2,distance(v.pos,to)/3.5)}
+  if(v.leg.a.sign<0)to.yaw+=Math.PI
+  v.turn=Math.sign((to.z-v.pos.z)*Math.sin(v.pos.yaw)-(to.x-v.pos.x)*Math.cos(v.pos.yaw))
+  v.state='parking';v.transfer=manoeuvre(v.pos,to,false)
  }
  busStop(bus){
   for(const w of this.tracks.values()){

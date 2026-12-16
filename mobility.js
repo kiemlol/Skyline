@@ -1,3 +1,4 @@
+import {startChange,steer} from './steering.js'
 import {boundaries,intensity,regional} from './regional.js'
 import {connect,taxes} from './utilities.js'
 import {civicInit,civicSync,civicStep,lessons} from './civic.js'
@@ -13,10 +14,11 @@ export const personName=id=>last[(id>>>6)%last.length]+' '+first[id%first.length
 const workZone=z=>[4,5,6,7,8].includes(z)
 const residential=z=>z<=3||z===8
 const shop=z=>[4,5,8].includes(z)
-const inLane=(v,a,lane)=>v.leg.a===a&&(Math.abs(v.lane-lane)<.8||v.targetLane===lane)
+const inLane=(v,a,lane)=>v.leg.a===a&&(Math.abs(v.lane-lane)<.8||v.targetLane===lane||v.change?.from===lane)
 const gapAt=(v,others,a,lane,u,margin)=>!others.some(o=>o!==v&&inLane(o,a,lane)&&Math.abs(o.u-u)<(v.length+o.length)*.5+margin)
 const laneFor=(path,i,model)=>{
  const {a}=path[i],next=path[i+1]?.a
+ if(!next&&a.link.type!==4)return a.link.lanes-1
  const turn=next?turnAt(a,next):0
  if(turn<0)return 0
  if(turn>0||model<15)return a.link.lanes-1
@@ -325,7 +327,34 @@ export class Mobility extends Journeys{
   v.next=v.path[index+1]
   v.turning=v.next?turnAt(v.leg.a,v.next.a):0
   v.pos=place(v.leg.a,v.u,v.lane)
-  v.join=null;v.wait=0
+  v.join=null;v.change=null;v.wait=0
+ }
+ // A responder stopped at the line can choose another legal exit without
+ // resetting its current arc, position or the kerb manoeuvre at the destination.
+ divert(v,queues){
+  const a=v.leg.a,n=a.to
+  let best=null,score=Infinity
+  const estimate=route=>route.reduce((t,p)=>t+(p.end-p.start)*p.a.link.seconds+3,0)
+  const limit=estimate(v.path.slice(v.index+1))+80
+  for(const id of n.links){
+   if(id===a.link.id||id===v.next.a.link.id)continue
+   const link=this.map.links[id],b=link.arcs.find(o=>o.from===n)
+   if(!b)continue
+   const route=this.map.route({edge:id,d:b.sign>0?0:b.len,direction:b.sign},v.dest,v.width>2.12)
+   if(!route||route.some(p=>p.a.to===n&&p.end===p.a.len))continue
+   const lane=laneFor(route,0,v.model)
+   if(!gapAt(v,queues[b.id],b,lane,0,3))continue
+   const t=estimate(route)
+   if(t<score&&t<limit){best=route;score=t}
+  }
+  if(!best)return false
+  const last=best.at(-1)
+  last.end-=Math.min(Math.max(12,v.length*1.55),(last.end-last.start)*.66)
+  v.path=v.path.slice(0,v.index+1).concat(best)
+  v.next=best[0];v.turning=turnAt(a,v.next.a);v.turn=v.turning
+  v.wait=0;v.diverted=true
+  this.record(v,'Đã đổi lộ trình để tránh ùn tắc')
+  return true
  }
  measure(){
   const stats=this.map.links.map(()=>({n:0,speed:0,space:0}))
@@ -382,6 +411,21 @@ export class Mobility extends Journeys{
    }
   }
   const queues=this.map.arcs.map(()=>[]),occupied=new Set(),crossing=new Set(),traffic=new Map(),busyMouths=new Set()
+  // Request a short green window to clear the queue ahead of responders.
+  const request=a=>{
+   const n=a.to
+   if(n.rule!=='signal'||this.time<(n.priority?.until??-Infinity)+5)return
+   n.priority={id:a.link.id,from:this.time,until:this.time+12}
+  }
+  for(const v of this.tracks.values()){
+   if(!v.urgent)continue
+   if(v.state==='queue'&&v.waitEntry){
+    const {a}=v.waitEntry
+    request(a)
+    const line=queues[a.id]
+    if(line)(line.yieldAt??=[]).push(v)
+   }else if(v.state==='drive'&&v.next&&v.leg.end-v.u<68&&!v.join)request(v.leg.a)
+  }
   const reserve=v=>{
    const n=v.leg.a.to
    occupied.add(n)
@@ -462,6 +506,11 @@ export class Mobility extends Journeys{
     const room=o.u-v.u-(o.length+v.length)/2
     if(room<gap){leader=o;gap=room}
    }
+   // Open a gap for the station driveway. Vehicles already alongside clear it first.
+   if(line.yieldAt&&!v.urgent)for(const unit of line.yieldAt){
+    const q=unit.waitEntry,room=q.u-v.u-(unit.length+v.length)*.5
+    if(room>1.6&&inLane(v,a,q.lane))gap=Math.min(gap,room-.7)
+   }
    const desired=laneFor(v.path,v.index,v.model)
    if(l.lanes>1&&v.lane===v.targetLane){
     let choice=v.targetLane
@@ -472,12 +521,13 @@ export class Mobility extends Journeys{
       const j=choice+side
       if(j>=0&&j<l.lanes&&gapAt(v,line,a,j,v.u,12)){choice=j;break}
      }
-    }else if(left<38||!leader)choice=desired
-    if(choice!==v.targetLane&&gapAt(v,line,a,choice,v.u,6))v.targetLane=choice
+    }else if(left<32+24*Math.abs(choice-desired)||!leader)choice=desired
+    choice=v.lane+Math.sign(choice-v.lane)
+    if(choice!==v.lane&&gapAt(v,line,a,choice,v.u,6))startChange(v,choice,left)
    }
    const laneDiff=v.targetLane-v.lane
    v.turn=laneDiff?Math.sign(laneDiff):left<20?v.turning:0
-   v.lane+=clamp(laneDiff,-dt*.73,dt*.73)
+
    if(leader)limit=Math.min(limit,Math.max(0,(gap-1.45)*.88+leader.speed*.52))
    const stop=Math.min((v.leg.end-v.leg.start)*.62,3.8+v.length*.5)
    const red=control&&lightState(n,l.id,this.time)!=='green'&&n.rule==='signal'
@@ -485,16 +535,21 @@ export class Mobility extends Journeys{
    const gated=control&&!v.passed
    if(gated&&stopAt<(v.turning?3:13)&&!leader){
     if(stopAt<.75)v.wait+=dt
+    if(v.urgent&&!v.diverted&&v.wait>=25&&this.time>=(v.checkExit??0)&&
+       !gapAt(v,queues[next.id],next,laneFor(v.path,v.index+1,v.model),0,3)){
+     v.checkExit=this.time+6
+     if(this.divert(v,queues))continue
+    }
     const base=n.index*queues.length
     if(!red&&!crossing.has(base+l.id)&&!crossing.has(base+next.link.id))candidates.push(v)
    }
    if(gated)limit=Math.min(limit,Math.sqrt(6*Math.max(0,stopAt)))
-   if(!next&&left<6)limit=Math.min(limit,2.5+left)
+   if(!next&&left<18)limit=Math.min(limit,Math.sqrt(5*left+17))
    v.brake=limit<v.speed-.32||limit<.5
    v.speed=Math.max(0,v.speed+clamp(limit-v.speed,-6.6*dt,2.95*dt))
    const ds=Math.max(0,Math.min(left,v.speed*dt,gap-1.05,gated?stopAt:Infinity))
    v.speed=ds/dt;v.u+=ds;v.distance+=ds
-   v.pos=place(a,v.u,v.lane)
+   steer(v,ds)
    if(v.passed)occupied.add(n)
    if(v.u>=v.leg.end-.001){
     if(!next){this.arrive(v);continue}

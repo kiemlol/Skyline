@@ -28,12 +28,18 @@ export function nearestPoint(link,p){
 // Each walk phase only closes the mouths of the roads it crosses.
 export function walkPhase(node,id,t){
  if(node.rule!=='signal')return true
+ if(node.priority?.until>t)return false
  const cycle=node.trunk?48:24,phase=((t+node.delay)%cycle+cycle)%cycle
  const start=node.axes.get(id)?0:node.trunk?22:11
  return phase>=start&&phase<start+3
 }
 export function lightState(node,id,t){
  if(node.rule!=='signal')return 'free'
+ const p=node.priority
+ if(p?.until>t){
+  if(id!==p.id||t<p.from+1||t>p.until-.65)return 'red'
+  return t<p.until-1.9?'green':'amber'
+ }
  const axis=node.axes.get(id)
  const cut=node.trunk?22:11,cycle=node.trunk?48:24
  const phase=((t+node.delay)%cycle+cycle)%cycle
@@ -139,6 +145,9 @@ export function laneMap(city){
  const allowed=(a,b)=>a.link!==b.link||a.to.uturn
  const penalty=(a,b)=>a.link===b.link?7:turnAt(a,b)?1.7:0
  for(const a of arcs)adj.push(out[a.to.index].filter(b=>allowed(a,b)).map(b=>[b.id,0,a.id,penalty(a,b)]))
+ // Heavy vehicles need a legal detour when a narrow alley is the fastest path.
+ // Rows are shared so both graphs use the same live traffic costs.
+ const wideAdj=links.some(l=>l.type===0)?adj.map(rows=>rows.filter(([id])=>arcs[id].link.type!==0)):null
  const cache=new Map(),jobs=new Set()
  let worker,epoch=0
  const limit=Math.min(384,Math.ceil(650000/Math.max(1,arcs.length)))
@@ -154,6 +163,7 @@ export function laneMap(city){
   }
   epoch++
   if(worker){
+   if(wideAdj)for(const key of cache.keys())if(key<0)cache.delete(key)
    const starts=[...jobs].slice(-Math.min(128,limit))
    jobs.clear()
    worker.postMessage({adj,starts,epoch})
@@ -170,10 +180,12 @@ export function laneMap(city){
    worker.postMessage({adj,starts:arcs.slice(0,Math.min(100,limit)).map(a=>a.id),epoch})
   }catch{worker=null}
  }
- function route(origin,dest){
+ function route(origin,dest,wide=false){
   if(!origin||!dest)return null
   const first=links[origin.edge],last=links[dest.edge]
   if(!first||!last||first.component!==last.component)return null
+  if(wide&&(first.type===0||last.type===0))return null
+  const restricted=wide&&wideAdj
   let best=Infinity,choice
   for(const a of first.arcs){
    if(origin.direction&&a.sign!==origin.direction)continue
@@ -182,9 +194,10 @@ export function laneMap(city){
     if(dest.direction&&b.sign!==dest.direction)continue
     const end=b.sign>0?dest.d:b.len-dest.d
     if(a===b&&end>start+.2)return [{a,start,end}]
-    if(worker)jobs.add(a.id)
-    if(!cache.has(a.id))cacheTree(a.id,tree(adj,a.id))
-    const {costs,prev}=cache.get(a.id)
+    if(worker&&!restricted)jobs.add(a.id)
+    const key=restricted?-1-a.id:a.id
+    if(!cache.has(key))cacheTree(key,tree(restricted||adj,a.id))
+    const {costs,prev}=cache.get(key)
     for(const prevArc of incoming[b.from.index]){
      if(!allowed(prevArc,b)&&!(b.from.links.length===1&&(prevArc===a||a.link===b.link)))continue
      const cost=(a.len-start)*first.seconds+costs[prevArc.id]+penalty(prevArc,b)+end*last.seconds

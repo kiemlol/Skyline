@@ -1,6 +1,6 @@
 import {civicView} from './civic-view.js'
 import {parcel,buildService,refresh,kinds,assets,sectors,keyRoad} from './civic-data.js'
-import {activeTrips,caseNames} from './civic.js'
+import {activeTrips,caseNames,responseStatus} from './civic.js'
 import {loan,shore,utilities,sum} from './utilities.js'
 import {distance} from './roads.js'
 import {nearestPoint} from './lanes.js'
@@ -22,11 +22,12 @@ const descriptions={
 function metrics(...items){return items.map(([label,x,bad])=>'<div><b class="'+(bad?'warn':'')+'">'+x+'</b><small>'+label+'</small></div>').join('')}
 const tripGroup=v=>({garbage:2,ambulance:3,police:4,fire:4,school:5}[v.special])
 export function civicPanel({city:c,flow,scene,cam,state,target,hit,notify,save,sync,closeOthers,demo}){
- const m=flow.sim,view=civicView(scene,m,state,cam)
+ const m=flow.sim,view=civicView(scene,m,state,cam,selectCall)
  const v={active:false,group:0,kind:null,layer:false,plot:null,focus:null}
  const panel=$('civic'),buttons=$('serviceControls'),catalog=$('serviceCatalog'),info=$('serviceInfo'),tabs=$('serviceTabs'),go=$('serviceGo'),hint=$('serviceHint')
  let tap,redraw='',badge='',message='',pending=false,road=null,period=1,finance=0,epoch=c.epoch,tripIndex=0,sliderKey=''
- const reset=()=>{v.kind=v.plot=v.focus=null;road=null;message='';pending=false;sliderKey='';redraw=''}
+ let selectedCall=null
+ const reset=()=>{selectedCall=null;v.kind=v.plot=v.focus=null;road=null;message='';pending=false;sliderKey='';redraw=''}
  const commit=()=>{c.rev++;m.sync();utilities(m);sync();save();redraw='';render()}
  function fly(p,d=.126){
   const pad=d*(innerHeight<920?.16:.09)
@@ -43,6 +44,14 @@ export function civicPanel({city:c,flow,scene,cam,state,target,hit,notify,save,s
  const showGroup=g=>{reset();v.group=g;v.layer=false;render()}
  const select=f=>{reset();v.focus=f.id;v.group=f.meta.group;fly(f.site);render()}
  const plants=()=>m.plants.filter(f=>f.meta.group===v.group)
+ function selectCall(e){
+  if(!v.active)open(true)
+  showGroup(e.kind==='ambulance'?3:4)
+  selectedCall=e.id
+  const d=m.addresses.get(e.site)
+  if(d)fly(d.point,.068)
+  render()
+ }
  function focus(){
   const list=plants()
   if(!list.length){
@@ -172,10 +181,26 @@ export function civicPanel({city:c,flow,scene,cam,state,target,hit,notify,save,s
   }else{
    if(list.length)control('Công trình · '+list.length,focus)
    control(v.layer?'Ẩn lớp':g===0?'Lưới điện':g===1?'Ống ngầm':'Độ phủ',()=>$('serviceLayer').click(),v.layer)
-   if((g===3||g===4)&&calls.length)control('Tin báo · '+calls.length,()=>{
-    const e=calls[tripIndex++%calls.length],d=m.addresses.get(e.site)
-    if(d){fly(d.site);notify(caseNames[e.kind]+' · '+d.name+' · '+Math.round(m.time-e.at)+' giây')}
-   })
+   if((g===3||g===4)&&calls.length){
+    const index=Math.max(0,calls.findIndex(e=>e.id===selectedCall))
+    const e=calls[index],d=m.addresses.get(e.site),unit=trips.find(t=>t.call===e.id)
+    selectedCall=e.id
+    const title=document.createElement('b'),detail=document.createElement('div')
+    title.textContent=caseNames[e.kind]+' · '+(d?.name||'Địa chỉ cũ')+' · '+Math.max(0,Math.round(m.time-e.at))+' s'
+    detail.append(title,document.createElement('br'),(unit?'Xe #'+unit.id+' · ':'')+responseStatus(m,e,unit))
+    info.append(detail)
+    control('Hiện trường',()=>selectCall(e))
+    if(calls.length>1)control('Tin '+(index+1)+'/'+calls.length+' ›',()=>selectCall(calls[(index+1)%calls.length]))
+    hint.textContent=unit?m.addresses.get(unit.base)?.name+' · '+descriptions[unit.special]:responseStatus(m,e)
+    if(unit)action('Theo xe',()=>flow.track(unit))
+    else {
+     const kind=e.kind==='ambulance'?'clinic':e.kind
+     const station=list.find(f=>e.kind==='ambulance'||f.kind===kind)
+     if(station)action('Xem trạm',()=>select(station))
+     else action('Xây trạm',()=>catalog.querySelector('[data-kind="'+kind+'"]').click())
+    }
+    return
+   }
   }
   if(trips.length)action(g===5?'Theo học sinh':'Theo xe',()=>flow.track(trips[tripIndex++%trips.length]))
   else action(f?'Kế tiếp':'Định vị',focus)
@@ -221,6 +246,8 @@ export function civicPanel({city:c,flow,scene,cam,state,target,hit,notify,save,s
   }
   const site=c.district.closest(p.x,p.z,7)?.site
   const a=site&&m.addresses.get(site.seed)
+  const eSite=a&&c.services.events.find(q=>q.site===a.id)
+  if(eSite)return selectCall(eSite)
   if(a)notify(a.name+' · '+(a.power?'Có điện':'Mất điện')+' · '+(a.water?(a.dirty?'Nước bẩn':'Có nước'):'Thiếu nước')+' · '+fmt(m.bins.get(a.id))+' kg rác')
  }
  return {open,get active(){return v.active},state:v,

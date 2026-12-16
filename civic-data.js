@@ -105,8 +105,10 @@ export function refresh(c){
 }
 export function seedServices(c){
  const candidates=c.lots.filter(p=>p.row===1)
- const spots=[[8750,-490],[9250,-540],[8600,-660],[6260,-755],[7500,-746],[6490,-580],[6350,-790],[7900,-805],[9070,-420],[6190,-660],[8900,-450],[6130,-1065],[6190,-820],[6270,-830],[6480,-760],[6110,-925],[6360,-890],[8740,-900],[6450,-1040]]
- for(const [i,kind] of kinds.entries()){
+ const spots=[[8750,-490],[9250,-540],[8600,-660],[6260,-755],[7500,-746],[6490,-580],[6350,-790],[7900,-805],[9070,-420],[6190,-660],[8900,-450],[6130,-1065],[9200,-865],[6090,-535],[6480,-760],[6110,-925],[6360,-890],[8740,-900],[6450,-1040]]
+ // Provide a real fire and police station on each bank in the demo.
+ spots.push([9360,32],[9260,-748])
+ for(const [i,kind] of [...kinds,'fire','police'].entries()){
   const [x,z]=spots[i]
   const pts=candidates.slice().sort((a,b)=>(a.x-x)**2+(a.z-z)**2-(b.x-x)**2-(b.z-z)**2)
   for(const p of pts){

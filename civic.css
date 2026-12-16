@@ -38,8 +38,8 @@ body.servicing :is(footer,#workshop,#status,#overview,#labels){display:none!impo
 #serviceInfo .books label{display:grid;align-items:center;grid-template-columns:99px auto 50px;text-align:right;gap:9px}
 #serviceInfo .books label span{text-align:left}
 #civicTags{pointer-events:none;position:absolute;inset:0;overflow:hidden}
-#civicTags span{position:absolute;left:0;top:0;white-space:nowrap;background:#461e20ed;border:1px solid #ffa282;color:#ffe4ca;font-size:11px;border-radius:8px;padding:4px 7px}
-#civicTags span.ok{background:#183b37ed;color:#ccffeb;border-color:#5fe4bf}
+#civicTags button{position:absolute;height:auto;left:0;top:0;white-space:nowrap;background:#461e20ed;border:1px solid #ffa282;color:#ffe4ca;font-size:11px;border-radius:8px;padding:4px 7px}
+#civicTags button.ok{background:#183b37ed;color:#ccffeb;border-color:#5fe4bf}
 body.servicing #notice{bottom:auto;top:23%;z-index:6}
 @media(max-width:720px){
  #civic{padding:6px 9px 9px;max-height:53dvh}
@@ -66,3 +66,7 @@ body.servicing #notice{bottom:auto;top:23%;z-index:6}
 #services{position:relative}
 #serviceBadge{position:absolute;top:-3px;right:-3px;font-size:10px;min-width:18px;line-height:17px;background:#bf4739;color:white;border:1px solid #ffb49c;border-radius:12px;padding-inline:3px}
 #civic header{margin:0}
+
+#civicTags button.incident{pointer-events:auto;white-space:pre-line;line-height:1.45;font-weight:600;min-height:39px;box-shadow:0 2px 8px #0003}
+#civicTags button.incident:hover{background:#723332}
+body.flowing #civicTags button.incident{pointer-events:none}

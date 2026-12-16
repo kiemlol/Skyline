@@ -2,6 +2,17 @@
 
 Bản đồ địa hình 3D, cải tạo đất và xây dựng mạng đường. Không có đường hoặc nhà dựng sẵn khi bắt đầu thành phố mới. Tệp Song-Han.json cung cấp một ví dụ độc lập.
 
+## Bản 13 • Ứng cứu và chuyển làn
+
+Trong **Khu mẫu**, chạm nhãn sự cố trên bản đồ hoặc mở **Hạ tầng → An toàn** cho tin cháy và an ninh, **Hạ tầng → Y tế** cho ca cấp cứu. Dùng **Hiện trường** để xem địa chỉ, **Theo xe** để bám theo đúng xe nhận tin. Khi có nhiều vụ, nút **Tin** chuyển sang vụ tiếp theo.
+
+- Xe được điều từ một trạm có nhân lực, điện, nước, xe trống và đường đi về. Bảng tin cho biết nếu trạm bị tắt, thiếu điện nước, hết xe hoặc đường không phù hợp. Xe chữa cháy tìm đường vòng tránh hẻm hẹp. Tín hiệu có thể mở một khoảng đèn xanh ngắn để xe phía trước giải phóng lối đi. Xe ưu tiên vẫn phải chờ người đang qua đường và giao lộ còn xe. Sau 25 giây chờ ở vạch dừng mà làn nhận xe vẫn bị chặn, xe ưu tiên có thể chọn một lối ra khác nếu có đường vòng phù hợp.
+- Khi xe chữa cháy đỗ tại hiện trường, vòi nước phun vào công trình, lửa và khói nhỏ dần trong 21 giây mô phỏng. Công trình ngừng cháy lan trong lúc được dập và có thể hoạt động lại khi đủ điện nước. Xe tuần tra xử lý tại chỗ. Xe cứu thương sơ cứu, chở bệnh nhân đi điều trị rồi đưa về. Tin báo y tế đóng sau khi điều trị thành công.
+- Khu mẫu có 21 cơ sở thuộc 19 loại, với cứu hỏa, công an và y tế ở cả hai bờ. Thành phố đã lưu giữ nguyên vị trí trạm. Mất điện nước, ô nhiễm và rác làm sức khỏe giảm dần theo thời gian. Cháy gây tác động cấp tính.
+- Xe chuyển từng làn theo quãng đường tiến về trước, giữ khoảng trống ở cả hai làn cho đến khi chuyển xong. Xe bắt đầu tấp vào lề trước cửa công trình và nhập làn ở phía trước điểm đỗ. Hướng thân xe bám tiếp tuyến của đường cong, kể cả khi tải lại giữa chừng.
+
+Chạy `node tools/check-steering.mjs` để kiểm tra hướng thân xe, lúc đứng yên, rẽ trái, đỗ xe, lưu giữa thao tác và đường vòng dành cho xe lớn. Hai bài `tools/check-services.mjs` và `tools/check-civic-ui.mjs` kiểm tra tình huống trạm ngừng hoạt động, điều động, xử lý tại chỗ và kết thúc hiệu ứng chữa cháy.
+
 ## Giai đoạn 6 • Hạ tầng và dịch vụ công cộng
 
 Chọn **Khu mẫu → Hạ tầng** để quan sát khu phố sông Hàn. Nút hình khung ngắm chọn lần lượt các công trình trong thẻ hiện tại. Chạm mô hình trên bản đồ để xem công suất, nhân viên, chi phí và bật hoặc tắt. Dùng **Theo xe** để mở hành trình chi tiết trong Nhịp sống. Bản mẫu tách riêng, không tự ghi đè thành phố cá nhân.

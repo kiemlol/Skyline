@@ -2,20 +2,20 @@ import * as T from 'three'
 import {civicModel} from './civic-models.js'
 import {sample} from './lanes.js'
 import {distance} from './roads.js'
-import {caseNames} from './civic.js'
+import {caseNames,responseStatus} from './civic.js'
 const cube=new T.BoxGeometry(),ball=new T.IcosahedronGeometry(1,1)
 const basic=new T.MeshBasicMaterial({transparent:true,opacity:.66,depthTest:false,depthWrite:false})
 const solid=new T.MeshLambertMaterial(),flame=new T.MeshBasicMaterial()
 const ghost=new T.MeshBasicMaterial({color:0x61ffdc,transparent:true,opacity:.63,depthWrite:false})
 const colors=['#ff7463','#fcb44a','#25e5ae']
 const tmp=new T.Object3D(),color=new T.Color()
-function batch(root,geo,material){
+function batch(root,geo,material,name=''){
  let mesh,n=0
  function box(x,y,z,w,h,d,yaw,paint,pitch=0){
   if(!mesh||n>=mesh.instanceMatrix.count){
    const old=mesh
    mesh=new T.InstancedMesh(geo,material,Math.max(64,n*2))
-   mesh.frustumCulled=false
+   mesh.frustumCulled=false;mesh.name=name
    if(material===basic)mesh.renderOrder=71
    root.add(mesh)
    if(old){
@@ -38,10 +38,12 @@ function line(fn,a,b,r,c){
  const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z
  fn(a.x+x/2,a.y+y/2,a.z+z/2,r,r,Math.hypot(x,y,z),Math.atan2(x,z),c,-Math.atan2(y,Math.hypot(x,z)))
 }
-export function civicView(scene,m,state,cam){
+export function civicView(scene,m,state,cam,selectCall){
  const root=new T.Group(),buildings=new T.Group()
  root.name='Hạ tầng thành phố';root.scale.setScalar(.001);root.add(buildings)
- const overlay=batch(root,cube,basic),poles=batch(root,cube,solid),fire=batch(root,ball,flame)
+ const overlay=batch(root,cube,basic),poles=batch(root,cube,solid),fire=batch(root,ball,flame,'Lửa')
+ const spray=batch(root,cube,flame,'Vòi phun nước'),drops=batch(root,ball,flame,'Bọt nước')
+ const smoke=batch(root,ball,new T.MeshBasicMaterial({transparent:true,opacity:.32,depthWrite:false}),'Khói')
  let cached='',map,preview,markers=[],warnings=[],rotors=[],fires=[]
  const tags=document.getElementById('civicTags')
  function terrain(plot,kind,amp,preview=false){
@@ -117,11 +119,15 @@ export function civicView(scene,m,state,cam){
    }
    if(g===1)for(const [x,z,d] of m.city.services.pollution)overlay(x,0,z,9+d,.35,8+d*.5,.25,'#bb783b')
   }
+  for(const e of m.cleared){
+   const a=m.addresses.get(e.site)
+   if(a&&near(a.site))warnings.unshift({p:a.site,label:e.label,raised:8,good:true})
+  }
   for(const e of m.city.services.events){
    const a=m.addresses.get(e.site)
    if(!a||!near(a.site))continue
-   if(e.kind==='fire')fires.push(a.site)
-   warnings.unshift({p:a.site,label:caseNames[e.kind],raised:8})
+   if(e.kind==='fire')fires.push({site:a.site,e})
+   warnings.unshift({p:a.site,e,label:caseNames[e.kind],raised:8})
   }
   overlay.flush();poles.flush()
  }
@@ -132,29 +138,58 @@ export function civicView(scene,m,state,cam){
    const old=root.parent;root.removeFromParent();cached='';tags.hidden=true;return !!old
   }
   if(!root.parent)scene.add(root)
-  const key=[m.epoch,m.revision,s.pulse,m.city.rev,amp.toFixed(2),Math.round(state.x*12),Math.round(state.z*12),state.dist.toFixed(1),v.active,v.group,v.layer,v.plot?.front.id,v.kind,v.focus,s.events.length].join('/')
+  const key=[m.epoch,m.revision,s.pulse,m.city.rev,amp.toFixed(2),Math.round(state.x*12),Math.round(state.z*12),state.dist.toFixed(1),v.active,v.group,v.layer,v.plot?.front.id,v.kind,v.focus,m.cleared.length,s.events.map(e=>e.id).join()].join('/')
   const changed=key!==cached||map!==m.map
   if(changed){cached=key;map=m.map;rebuild(v,amp)}
   for(const rotor of rotors)if(rotor)rotor.rotation.z=m.time*1.23
-  for(const p of fires)for(let i=0;i<6;i++){
-   const h=2+Math.sin(m.time*5+i)*.9
-   fire(p.front.x+Math.cos(i)*2,p.y*amp+h+i*.66,p.front.z+Math.sin(i)*2,1.6,h,1.5,i,i%2?'#ffb321':'#f8451f')
+  const units=new Map()
+  if(s.events.length)for(const car of m.tracks.values())if(car.call!=null&&car.state!=='done')units.set(car.call,car)
+  for(const {site:p,e} of fires){
+   const engine=units.get(e.id),working=engine?.state==='service'&&engine.task==='rescue'
+   const strength=working?Math.max(.05,Math.min(1,engine.remaining/(engine.remaining+m.time-engine.stopTime))):1
+   const x=p.front.x,z=p.front.z,y=p.y*amp
+   for(let i=0;i<7;i++){
+    const h=(2.4+Math.sin(m.time*5+i)*.9)*strength
+    fire(x+Math.cos(i)*1.9,y+h+i*.62*strength,z+Math.sin(i)*1.9,1.6*strength,h,1.5*strength,i,i%2?'#ffb321':'#f8451f')
+   }
+   for(let i=0;i<6;i++){
+    const t=(m.time*.34+i/6)%1,r=(1.5+2*t)*strength
+    smoke(x+t*3,y+4*strength+t*9,z+Math.sin(i)*1.4,r,r,r,i,'#565557')
+   }
+   if(!working)continue
+   // A continuous arc from the parked engine to the burning facade.
+   const q=engine.pos,origin={x:q.x,y:(q.y+.19)*amp+2.52,z:q.z}
+   let prev=origin
+   for(let i=1;i<=16;i++){
+    const t=i/16
+    const point={x:q.x+(x-q.x+Math.sin(m.time*2))*t,z:q.z+(z-q.z+Math.cos(m.time*2))*t,
+     y:origin.y+(y+1+3*strength-origin.y)*t+8*t*(1-t)}
+    line(spray,prev,point,.14,i%3?'#96e4ff':'#d9f7ff')
+    prev=point
+   }
+   for(let i=0;i<14;i++){
+    const t=(m.time*1.9+i/14)%1
+    drops(prev.x+Math.sin(i*4)*1.7*t,prev.y+t-2*t*t,prev.z+Math.cos(i*4)*1.7*t,.13,.13,.13,0,'#c9f3ff')
+   }
   }
-  fire.flush()
+  fire.flush();spray.flush();drops.flush();smoke.flush()
   if(!tags.hidden&&cam){
    let count=0
    const visible=[]
-   for(const {p,label,raised,good} of warnings){
+   for(const {p,label,raised,good,e} of warnings){
     if(count>=8)break
     const q=new T.Vector3(p.x*.001,(p.y*amp+(raised||5))*.001,p.z*.001).project(cam)
     if(q.z>1||q.z<0||Math.abs(q.x)>.88||q.y>.65||q.y<(v.active?-.18:-.72))continue
     const x=(q.x+1)*innerWidth/2,y=(1-q.y)*innerHeight/2
-    if(visible.some(a=>Math.abs(x-a.x)<125&&Math.abs(y-a.y)<36))continue
+    if(visible.some(a=>Math.abs(x-a.x)<(e?180:125)&&Math.abs(y-a.y)<(e?55:36)))continue
     visible.push({x,y})
-    if(!markers[count]){markers[count]=document.createElement('span');tags.append(markers[count])}
+    if(!markers[count]){markers[count]=document.createElement('button');tags.append(markers[count])}
     const tag=markers[count++]
-    tag.className=good?'ok':'';tag.hidden=false;tag.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)'
-    if(tag.textContent!==label)tag.textContent=label
+    tag.className=e?'incident':good?'ok':'';tag.hidden=false;tag.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)'
+    const text=e?label+'\n'+responseStatus(m,e,units.get(e.id)):label
+    tag.tabIndex=e?0:-1
+    tag.onclick=e?()=>selectCall(e):null
+    if(tag.textContent!==text)tag.textContent=text
    }
    for(let i=count;i<markers.length;i++)markers[i].hidden=true
   }

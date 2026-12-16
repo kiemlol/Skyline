@@ -5,7 +5,7 @@ import {distance} from './roads.js'
 import {sample} from './lanes.js'
 export function entrance(map,a,vehicle=false){
  const l=map.links[a.edge]
- const p=sample(l,a.d,a.side*(a.bus?l.half+l.kind.walk*.43:l.kind.width/2+(vehicle?.18:1.55)))
+ const p=sample(l,a.d,a.side*(a.bus?l.half+l.kind.walk*.43:vehicle?l.half+.28:l.kind.width/2+1.55))
  p.y+=a.bus?.125:.19
  return p
 }

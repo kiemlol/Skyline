@@ -18,11 +18,12 @@ export function incident(m,kind,a,patient=null){
  }
  const e={id:s.next++,kind,site:a.id,at:m.time,person:patient?.id}
  s.events.push(e)
- if(kind==='fire'){a.burning=true;a.running=false}
+ if(kind==='fire'){a.burning=true;a.running=false;a.site.inService=false}
  return e
 }
 export function civicInit(m){
  const s=m.city.services
+ m.callReasons=new Map();m.cleared=[]
  m.bins=new Map(s?.bins||[])
  m.nextCivic=m.time+3;m.lastCivic=m.time;m.nextCall=0
 }
@@ -35,6 +36,10 @@ export function civicSync(m){
   const p=m.profiles.get(e.person)
   if(p)p.patient=true
  }
+ for(const v of activeTrips(m))if(v.patient!=null&&v.task==='discharge'){
+  const p=m.profiles.get(v.patient)
+  if(p)p.patient=true
+ }
  if(m.city.showcase&&!s.seeded){
   s.seeded=true
   // Compare actual approach distances, including any median detour.
@@ -45,9 +50,12 @@ export function civicSync(m){
    const cost=a=>m.map.route(f,a)?.reduce((d,l)=>d+l.end-l.start,0)??Infinity
    return candidates.filter(a=>Number.isFinite(cost(a))&&m.map.route(a,f)).sort((a,b)=>cost(a)-cost(b))[0]
   }
-  incident(m,'fire',nearest('fire',m.shops))
+  // The opening scene runs 22 seconds of local traffic before it becomes visible.
+  const first=s.events.length
+  incident(m,'fire',nearest('fire',m.factories))
   incident(m,'police',nearest('police',m.businesses))
   incident(m,'ambulance',nearest('clinic',m.homes))
+  for(const e of s.events.slice(first))e.at-=22
  }
 }
 export function lessons(m,p){
@@ -75,24 +83,63 @@ export function lessons(m,p){
  }
  return p.age<18
 }
+const serviceLabel={fire:'trạm cứu hỏa',police:'trạm công an',ambulance:'cơ sở y tế'}
+const handles=(f,k)=>k==='ambulance'?f.meta.group===3:f.kind===k
+function dispatchOptions(m,e,trips){
+ const site=m.addresses.get(e.site),list=m.plants.filter(f=>handles(f,e.kind))
+ if(!site)return {reason:'Địa chỉ bị ngắt kết nối'}
+ if(!list.length)return {reason:'Cần xây '+serviceLabel[e.kind]}
+ const online=list.filter(f=>f.available&&f.fleet)
+ if(!online.length){
+  const f=list.find(f=>!f.b.off)
+  return {reason:!f?'Bật lại '+serviceLabel[e.kind]:!f.power?'Trạm thiếu điện':!f.water?'Trạm thiếu nước':'Kiểm tra ngân sách dịch vụ'}
+ }
+ const routes=[]
+ let busy=false
+ for(const f of online){
+  if(f.component!==site.component)continue
+  const wide=e.kind==='fire'
+  const out=m.map.route(f,site,wide),back=m.map.route(site,f,wide)
+  if(!out||!back)continue
+  const used=trips.filter(v=>v.base===f.id).length
+  if(used>=f.fleet||e.kind==='ambulance'&&used>=f.capacity){busy=true;continue}
+  const cost=out.reduce((sum,l)=>sum+(l.end-l.start)*l.a.link.seconds+Number(l.a.to.rule==='signal')*4,0)
+  routes.push({f,cost})
+ }
+ routes.sort((a,b)=>a.cost-b.cost)
+ return {routes,reason:busy?'Hết xe trống · Cần thêm '+serviceLabel[e.kind]:'Kiểm tra đường hai chiều và bề rộng đường'}
+}
+export function responseStatus(m,e,v){
+ if(!v)return m.callReasons.get(e.id)||'Đang tìm xe'
+ if(v.state==='blocked')return 'Mất đường · Chờ nối lại'
+ if(v.state==='queue')return 'Chờ lối ra'
+ if(v.state==='leaving')return 'Đang xuất phát'
+ if(v.state==='parking')return 'Đang tấp vào lề'
+ if(v.state==='service'){
+  const work={rescue:'Đang dập lửa',patrol:'Đang xử lý',aid:'Đang sơ cứu',admit:v.waitDoctor?'Chờ bác sĩ':'Đang điều trị',discharge:'Đưa về nhà'}
+  return (work[v.task]||'Tại hiện trường')+(v.waitDoctor?'':' · '+Math.ceil(v.remaining)+' s')
+ }
+ if(v.task==='admit')return 'Đưa đến bệnh viện'
+ if(v.task==='discharge')return 'Đưa về nhà'
+ return (v.wait>5?'Chờ giao lộ':'Xe cách')+' · '+Math.round(distance(v.pos,v.dest.point))+' m'
+}
 function calls(m,s,trips){
- const count=id=>trips.filter(v=>v.base===id).length
+ m.callReasons.clear()
  for(const e of s.events){
-  if(trips.some(v=>v.call===e.id))continue
+  const old=trips.find(v=>v.call===e.id)
+  // Reassign only a vehicle that has not yet left its station.
+  if(old&&(old.stage||old.distance||!['queue','blocked'].includes(old.state)||m.time-old.started<9))continue
   const site=m.addresses.get(e.site)
-  if(!site)continue
-  const units=m.plants.filter(f=>f.available&&(e.kind==='ambulance'?f.meta.group===3:f.kind===e.kind)&&count(f.id)<f.fleet)
-  for(const f of ranking(m,site,units)){
-   const usable=path=>path&&(e.kind==='police'||path.every(p=>p.a.link.type!==0))
-   if(!usable(m.map.route(f,site))||!usable(m.map.route(site,f)))continue
-   if(e.kind==='ambulance'&&trips.filter(v=>v.base===f.id).length>=f.capacity)continue
-   const plan=e.kind==='ambulance'?[action(site,'aid'),action(f,'admit'),action(site,'discharge'),action(f,'return')]:
-    [action(site,e.kind==='fire'?'rescue':'patrol'),action(f,'return')]
-   const v=m.create(f,plan,e.kind==='police'?19:e.kind==='fire'?45:42,null,'civic',
-    {special:e.kind,base:f.id,call:e.id,patient:e.person,urgent:true,called:e.at})
-   trips.push(v)
-   break
-  }
+  const {routes,reason}=dispatchOptions(m,e,trips)
+  const option=routes?.find(({f,cost})=>!old||f.id!==old.base&&(old.state==='blocked'||cost<Math.min(48,m.time-old.started)))
+  if(!option){m.callReasons.set(e.id,reason);continue}
+  if(old){m.tracks.delete(old.id);old.state='done';trips.splice(trips.indexOf(old),1)}
+  const {f}=option
+  const plan=e.kind==='ambulance'?[action(site,'aid'),action(f,'admit'),action(site,'discharge'),action(f,'return')]:
+   [action(site,e.kind==='fire'?'rescue':'patrol'),action(f,'return')]
+  const v=m.create(f,plan,e.kind==='police'?19:e.kind==='fire'?45:42,null,'civic',
+   {special:e.kind,base:f.id,call:e.id,patient:e.person,urgent:true,called:e.at})
+  trips.push(v)
  }
 }
 function garbage(m,trips){
@@ -124,8 +171,10 @@ function risks(m,s,dt){
  const houses=m.homes
  for(const p of m.residents){
   const h=p.home
-  const risk=Number(!h.water)*2+Number(!h.power)+Number(h.full)*2+Number(h.dirty)*3+Number(h.burning)*6+Number(h.polluted)*1.5
-  p.health=clamp(p.health+(risk?-.12*risk:.02)*dt,1,100)
+  // Chronic exposure accumulates over days. Active fires are an acute risk.
+  const exposure=Number(!h.water)*2+Number(!h.power)+Number(h.full)*2+Number(h.dirty)*3+Number(h.polluted)*1.5
+  const risk=exposure*.022+(h.burning?.72:0)
+  p.health=clamp(p.health+(risk?-risk:.02)*dt,1,100)
   if(!p.trip&&!p.patient&&p.health<42&&s.events.length<48)incident(m,'ambulance',h,p)
  }
  if(s.pulse%12===0){
@@ -140,6 +189,7 @@ function risks(m,s,dt){
  }
  for(const e of [...s.events]){
   if(e.kind!=='fire'||e.spread||m.time-e.at<54||s.events.length>50)continue
+  if([...m.tracks.values()].some(v=>v.call===e.id&&v.state==='service'&&v.task==='rescue'))continue
   const src=m.addresses.get(e.site)
   if(!src)continue
   const next=ranking(m,src,[...m.addresses.values()].filter(a=>!a.meta&&!a.burning&&distance(a.point,src.point)<33))[0]
@@ -159,6 +209,7 @@ export function civicStep(m){
   m.lastCivic=m.time;m.nextCivic=m.time+3;s.pulse++
   utilities(m,dt);accounts(m,dt);risks(m,s,dt)
  }
+ if(m.cleared.length)m.cleared=m.cleared.filter(e=>e.until>m.time)
  if(m.time>=m.nextCall){
   m.nextCall=m.time+3
   const trips=activeTrips(m)
@@ -169,7 +220,12 @@ export function serve(m,v){
  const s=m.city.services,a=v.dest,t=s.totals
  const event=s.events.find(e=>e.id===v.call)
  const patient=m.profiles.get(v.patient)
- const resolve=()=>{s.events=s.events.filter(e=>e!==event)}
+ const resolve=()=>{
+  if(!event)return
+  s.events=s.events.filter(e=>e!==event)
+  const label={fire:'Đã dập tắt',police:'Đã xử lý tin báo',ambulance:'Đã điều trị'}[event.kind]
+  m.cleared.push({id:event.id,site:event.site,label,until:m.time+8})
+ }
  if(v.task==='study'){
   const p=v.person
   if(a.available){
@@ -197,14 +253,16 @@ export function serve(m,v){
   a.b.store+=v.cargo/1000;t.garbage+=v.cargo;v.cargo=0
  }else if(v.task==='rescue'){
   resolve();t.fires++;a.burning=false;v.urgent=false
+  a.site.inService=a.running=a.power&&a.water
+  m.record(v,'Đã dập tắt đám cháy')
  }else if(v.task==='patrol'){
-  resolve();t.arrests++;v.urgent=false
+  resolve();t.arrests++;v.urgent=false;m.record(v,'Đã xử lý tin báo')
  }else if(v.task==='aid'){
   m.record(v,'Đã đón bệnh nhân')
  }else if(v.task==='admit'){
   if(!a.available){v.remaining=2;return false}
   if(patient)patient.health=95
-  t.treated++;v.urgent=false
+  resolve();t.treated++;v.urgent=false;m.record(v,'Đã điều trị')
  }else if(v.task==='discharge'){
   if(patient)patient.patient=false
   resolve()

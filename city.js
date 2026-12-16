@@ -33,9 +33,11 @@ function validateJourneys(m,bad){
   seen.add(v.id)
   if(v.kind==='person'&&!int(v.person)||v.kind==='bus'&&v.plan.length!==2||
      v.kind==='freight'&&(!int(v.units)||!int(v.order)||v.cargo>v.units))bad()
+  if(v.change&&(![v.change.length,v.change.start,v.change.from].every(finite)||v.change.length<=0))bad()
   if(v.state==='service'&&!finite(v.remaining)||v.state==='walk'&&!finite(v.u))bad()
   if(['leaving','parking'].includes(v.state)){
    const x=v.transfer
+   if(x&&(x.a||x.b)&&![x.a?.x,x.a?.z,x.b?.x,x.b?.z].every(finite))bad()
    if(!x||!point(x.from)||!point(x.to)||!finite(x.duration)||x.duration<=0||!finite(x.t))bad()
   }
   if(['drive','leaving'].includes(v.state)){

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {City,initial,validate} from '../city.js'
 import {newServices,keyRoad,parcel,buildService,assets} from '../civic-data.js'
 import {Mobility} from '../mobility.js'
-import {incident,lessons,civicStep} from '../civic.js'
+import {incident,lessons,civicStep,responseStatus} from '../civic.js'
 import {utilities,taxes,accounts,loan} from '../utilities.js'
 const field={sample:(x,z,s)=>s?0:(z<-.08?-.004:.005),serialize:()=>'{}',load(){}}
 const c=new City(field)
@@ -66,11 +66,19 @@ c.calendar=.3
 const patient=m.residents[0]
 incident(m,'ambulance',patient.home,patient)
 incident(m,'police',m.homes.at(-1))
-incident(m,'fire',factory)
+const blaze=incident(m,'fire',factory)
+fire.off=true;utilities(m);m.nextCall=0;civicStep(m)
+assert(![...m.tracks.values()].some(v=>v.special==='fire'))
+assert.match(responseStatus(m,blaze),/Bật lại/)
+assert(factory.burning&&s.events.includes(blaze)&&!factory.running)
+fire.off=false;utilities(m)
 m.bins.set(h.id,166)
 m.nextCall=0;civicStep(m)
 const trips=[...m.tracks.values()]
 assert.equal(trips.length,4)
+const engine=trips.find(v=>v.call===blaze.id)
+assert(engine&&engine.urgent&&engine.task==='rescue')
+assert.equal(s.totals.fires,0)
 const child=m.residents[1]
 child.age=7;child.education=1;child.lessons=2;m.desks=new Map();m.shuttles=new Map();m.dispatchCounts=[0,0]
 assert(lessons(m,child)&&child.trip)
@@ -85,7 +93,19 @@ assert.throws(()=>validate(damaged))
 c.load(saved);m.sync()
 assert.equal(m.tracks.size,5)
 for(const v of saved.mobility.journeys)assert.equal(m.tracks.get(v.id)?.pos.x,v.pos.x)
-for(let i=0;i<4000;i++){m.advance(.1);if(!m.tracks.size)break}
+let worked=0
+for(let i=0;i<4000;i++){
+ m.advance(.1)
+ const v=m.tracks.get(engine.id)
+ if(v?.task==='rescue'&&v.state==='service'){
+  assert.equal(c.services.totals.fires,0)
+  assert(m.addresses.get(blaze.site).burning)
+  assert(Math.hypot(v.pos.x-v.dest.point.x,v.pos.z-v.dest.point.z)<8)
+  worked++
+ }
+ if(!m.tracks.size)break
+}
+assert(worked>20&&!m.addresses.get(blaze.site).burning)
 const t=c.services.totals
 console.log('After restore',t,[...m.tracks.values()].map(v=>[v.special,v.task,v.state]))
 assert(t.garbage>=166&&t.treated===1&&t.fires===1&&t.arrests===1&&t.classes===1&&t.graduates===1)

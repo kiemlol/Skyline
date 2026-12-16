@@ -189,7 +189,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    const v=selected
    const p=v.person,finished=v.state==='done',waiting=v.state==='service'
    const who=v.kind==='regional'?regionalName(v):v.kind==='civic'?serviceNames[v.special]:mode==='people'&&p?personName(p.id)+' · '+p.age+' tuổi':fleetSpecs[v.model].name
-   const speedText=waiting||finished?status(v):v.walk?(v.state==='riding'?'Trên xe buýt':'Đi bộ'):speed(v)+' km/h'
+   const speedText=waiting||finished||v.state==='queue'||v.state==='blocked'?status(v):v.walk?(v.state==='riding'?'Trên xe buýt':'Đi bộ'):speed(v)+' km/h'
    const where=waiting||finished?'Tại '+v.dest.name:v.origin.name+' → '+v.dest.name
    body=article(who+' · '+speedText,where)
    const labels={visit:'Ghé cửa hàng',exit:'Rời thành phố',study:'Đi học',collect:'Thu rác',unload:'Đổ rác',aid:'Đón',admit:'Điều trị',discharge:'Trả về',rescue:'Dập lửa',patrol:'Xử lý',load:'Lấy hàng',work:'Đi làm',shop:'Mua đồ',home:'Về nhà',return:'Về bãi',bus:'Trạm',board:'Ra trạm',ride:'Đi buýt',export:'Xuất hàng',drop:'Giao hàng'}
@@ -206,7 +206,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    }
    const detail=v.kind==='regional'?v.units+(v.merchant==='haul'?' kiện hàng':' người'):
     v.special==='garbage'?Math.round(v.cargo)+' / 800 kg':
-    v.kind==='civic'?(v.response!=null?'Tiếp cận sau '+Math.round(v.response)+' giây':'Đang đến hiện trường')+(v.patient!=null?' · '+personName(v.patient):''):
+    v.kind==='civic'?(v.response!=null?'Tiếp cận sau '+Math.round(v.response)+' giây':v.state==='queue'?'Chờ lối ra':v.state==='blocked'?'Chờ đường':v.task==='return'?'Về trạm':'Đang đến hiện trường')+(v.patient!=null?' · '+personName(v.patient):''):
     v.kind==='freight'?'Đơn #'+v.order+' · '+v.cargo+'/'+v.units+' kiện trên xe':
     p?personName(p.id)+' · '+fmt(p.cash*1000)+' ₫ · '+Math.round(p.health)+'% sức khỏe · Bậc '+p.education:
     'Xe buýt · '+[...m.tracks.values()].filter(w=>w.state==='riding'&&w.boarded===v.id).length+' khách'
@@ -366,7 +366,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    const used=new Set()
    if(!far)for(const v of sim.tracks.values()){
     if(v.walk||v.state==='done')continue
-    if(!['drive','leaving','parking'].includes(v.state)&&v!==selected){
+    if(!v.special&&!['drive','leaving','parking'].includes(v.state)&&v!==selected){
      const id=Math.round(v.pos.x/3)+'/'+Math.round(v.pos.z/3)
      if(used.has(id))continue
      used.add(id)
