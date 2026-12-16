@@ -24,12 +24,21 @@ export function nearestPoint(link,p){
  }
  return {d,gap:best}
 }
+// On divided roads the pedestrian interval must accommodate a full crossing.
+// Each walk phase only closes the mouths of the roads it crosses.
+export function walkPhase(node,id,t){
+ if(node.rule!=='signal')return true
+ const cycle=node.trunk?48:24,phase=((t+node.delay)%cycle+cycle)%cycle
+ const start=node.axes.get(id)?0:node.trunk?22:11
+ return phase>=start&&phase<start+3
+}
 export function lightState(node,id,t){
  if(node.rule!=='signal')return 'free'
- const axis=node.axes.get(id),phase=(t+node.delay)%24
- if(phase>=19)return 'red'
- const u=phase-axis*9.5
- return u<0||u>=8.7?'red':u<7.3?'green':'amber'
+ const axis=node.axes.get(id)
+ const cut=node.trunk?22:11,cycle=node.trunk?48:24
+ const phase=((t+node.delay)%cycle+cycle)%cycle
+ const u=axis?phase-cut:phase,end=axis?cycle-cut:cut
+ return u<0||u>=end-.65?'red':u<end-1.9?'green':'amber'
 }
 export function turnAt(a,b){
  if(a.link===b.link)return -1
@@ -79,13 +88,19 @@ function tree(adj,start){
 export function laneMap(city){
  const {links,joins}=junctions(city.alignment,city.network)
  const nodes=Array.from(city.network.nodes.values(),(n,index)=>({...n,index,axes:new Map(),delay:index*7%24,rule:'yield'}))
- const byId=new Map(nodes.map(n=>[n.id,n])),arcs=[],adj=nodes.map(()=>[])
+ const byId=new Map(nodes.map(n=>[n.id,n])),arcs=[],adj=[],out=nodes.map(()=>[]),incoming=nodes.map(()=>[])
  for(const {node,arms} of joins){
   const j=byId.get(node.id)
   j.arms=arms
   if(arms.length<3)continue
   const major=arms.reduce((a,b)=>a.kind.width>b.kind.width?a:b)
   for(const a of arms)j.axes.set(a.i,Math.abs(a.dx*major.dx+a.dz*major.dz)>.66?0:1)
+  j.trunk=major.kind.width>=32&&arms.filter(a=>a.kind.width>=32).length>=2
+  // Progress the green wave at around 42 km/h along each arterial.
+  if(j.trunk){
+   const coordinate=Math.abs(major.dx)>Math.abs(major.dz)?j.x:j.z
+   j.delay=(48-Math.round(coordinate/11.7)%48)%48
+  }
   const choice=city.controls?.[j.id]
   j.uturn=choice==='turn'||choice==='circle'
   j.radius=Math.min(5,...arms.map(a=>Math.min(a.cut*.55,a.w-a.kind.walk-.65)))
@@ -101,7 +116,7 @@ export function laneMap(city){
    const a={id:arcs.length,link:l,sign,from,to,len:l.len}
    a.startYaw=place(a,0,0).yaw;a.endYaw=place(a,a.len,0).yaw
    arcs.push(a);l.arcs.push(a)
-   adj[from.index].push([to.index,l.len*3.6/k.speed+(to.rule==='signal'?4:to.links.length>2?2:.15),a.id])
+   out[from.index].push(a);incoming[to.index].push(a)
   }
  }
  // Separate local labour markets when a bridge or connecting road is removed.
@@ -119,36 +134,47 @@ export function laneMap(city){
    }
   }
  }
- const cache=new Map()
- let worker
- const limit=Math.min(256,Math.ceil(650000/Math.max(1,nodes.length)))
+ // Each state describes the direction in which a vehicle reaches a junction.
+ // Only legal movements enter the graph, so the search can go around a block.
+ const allowed=(a,b)=>a.link!==b.link||a.to.uturn
+ const penalty=(a,b)=>a.link===b.link?7:turnAt(a,b)?1.7:0
+ for(const a of arcs)adj.push(out[a.to.index].filter(b=>allowed(a,b)).map(b=>[b.id,0,a.id,penalty(a,b)]))
+ const cache=new Map(),jobs=new Set()
+ let worker,epoch=0
+ const limit=Math.min(384,Math.ceil(650000/Math.max(1,arcs.length)))
  function cacheTree(n,t){
-  if(cache.size>=limit)cache.delete(cache.keys().next().value)
+  if(!cache.has(n)&&cache.size>=limit)cache.delete(cache.keys().next().value)
   cache.set(n,t)
  }
  function refresh(){
+  for(const l of links)l.seconds=3.6/l.kind.speed*(1+Math.min(1,l.load)*1.5)
   for(const list of adj)for(const row of list){
-   const a=arcs[row[2]],l=a.link
-   row[1]=l.len*3.6/l.kind.speed*(1+l.load*3)+(a.to.rule==='signal'?4:a.to.links.length>2?2:.15)
+   const b=arcs[row[0]]
+   row[1]=b.len*b.link.seconds+(b.to.rule==='signal'?4:b.to.links.length>2?2:.15)+row[3]
   }
-  if(worker)worker.postMessage({adj,starts:Array.from(cache.keys()).slice(-limit)})
-  else cache.clear()
+  epoch++
+  if(worker){
+   const starts=[...jobs].slice(-Math.min(128,limit))
+   jobs.clear()
+   worker.postMessage({adj,starts,epoch})
+  }else cache.clear()
  }
- if(typeof Worker!=='undefined'&&nodes.length){
+ refresh()
+ if(typeof Worker!=='undefined'&&arcs.length){
   try{
-   const src='const solve='+tree.toString()+';onmessage=({data:{adj,starts}})=>{for(const n of starts){const r=solve(adj,n);postMessage({n,r},[r.costs.buffer,r.prev.buffer])}}'
+   const src='const solve='+tree.toString()+';onmessage=({data:{adj,starts,epoch}})=>{for(const n of starts){const r=solve(adj,n);postMessage({n,r,epoch},[r.costs.buffer,r.prev.buffer])}}'
    const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}))
    worker=new Worker(url);URL.revokeObjectURL(url)
-   worker.onmessage=({data:{n,r}})=>cacheTree(n,r)
+   worker.onmessage=({data})=>{if(data.epoch===epoch)cacheTree(data.n,data.r)}
    worker.onerror=()=>{worker?.terminate();worker=null;cache.clear()}
-   worker.postMessage({adj,starts:nodes.slice(0,Math.min(80,limit)).map(n=>n.index)})
+   worker.postMessage({adj,starts:arcs.slice(0,Math.min(100,limit)).map(a=>a.id),epoch})
   }catch{worker=null}
  }
  function route(origin,dest){
   if(!origin||!dest)return null
   const first=links[origin.edge],last=links[dest.edge]
-  if(!first||!last)return null
-  let best=Infinity,path
+  if(!first||!last||first.component!==last.component)return null
+  let best=Infinity,choice
   for(const a of first.arcs){
    if(origin.direction&&a.sign!==origin.direction)continue
    const start=a.sign>0?origin.d:a.len-origin.d
@@ -156,23 +182,25 @@ export function laneMap(city){
     if(dest.direction&&b.sign!==dest.direction)continue
     const end=b.sign>0?dest.d:b.len-dest.d
     if(a===b&&end>start+.2)return [{a,start,end}]
-    const n=a.to.index,m=b.from.index
-    if(!cache.has(n))cacheTree(n,tree(adj,n))
-    const {costs,prev}=cache.get(n)
-    const cost=(a.len-start)*3.6/first.kind.speed+costs[m]+end*3.6/last.kind.speed
-    if(cost>=best)continue
-    const middle=[]
-    for(let v=m;v!==n;){
-     const arc=arcs[prev[v]]
-     middle.push({a:arc,start:0,end:arc.len});v=arc.from.index
+    if(worker)jobs.add(a.id)
+    if(!cache.has(a.id))cacheTree(a.id,tree(adj,a.id))
+    const {costs,prev}=cache.get(a.id)
+    for(const prevArc of incoming[b.from.index]){
+     if(!allowed(prevArc,b)&&!(b.from.links.length===1&&(prevArc===a||a.link===b.link)))continue
+     const cost=(a.len-start)*first.seconds+costs[prevArc.id]+penalty(prevArc,b)+end*last.seconds
+     if(cost>=best)continue
+     best=cost;choice={a,b,start,end,prev,prevArc}
     }
-    middle.reverse()
-    const proposal=[{a,start,end:a.len},...middle,{a:b,start:0,end}]
-    if(proposal.some((v,i)=>i&&v.a.link===proposal[i-1].a.link&&v.a.from.links.length>1&&!v.a.from.uturn))continue
-    best=cost;path=proposal
    }
   }
-  return path||null
+  if(!choice)return null
+  const {a,b,start,end,prev,prevArc}=choice
+  const path=[{a:b,start:0,end}]
+  for(let id=prevArc.id;id!==a.id;id=prev[id]){
+   const step=arcs[id];path.push({a:step,start:0,end:step.len})
+  }
+  path.push({a,start,end:a.len})
+  return path.reverse()
  }
  return {nodes,links,arcs,route,refresh,dispose:()=>worker?.terminate(),get background(){return !!worker}}
 }

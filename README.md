@@ -26,6 +26,16 @@ Bản lưu v3 cũ tiếp tục mở được. Thành phố cũ chưa có nhà m�
 - `npm test` chạy kiểm thử tự động, có cả mô phỏng thao tác chạm bằng JSDOM. `node tools/check-finishes.mjs` kiểm tra liên kết shader bằng EGL.
 - `SECONDS_TO_RUN=390 node tools/check-town6.mjs` chạy thử khu mẫu từ sáng tới tối, kiểm tra dịch vụ và tải lại giữa chuyến.
 
+## Bản cập nhật 5.5 • Giao thông hai bờ sông Hàn
+
+Mở **Khu mẫu → Nhịp sống → Xe cộ**. Chọn **Trên cầu**, **Cao tốc** hoặc **Liên tỉnh** để theo dõi một xe. Số trên nút cầu chỉ tính xe nằm trên phần mặt nước. Một xe liên tỉnh có thể đồng thời ở trên cầu hoặc trên cao tốc. **Trên đường** gồm cả xe đang chờ và xe rời điểm đỗ. **Đang chạy** chỉ đếm xe có tốc độ lớn hơn 0,2 m/s.
+
+- Khu mẫu có hai tuyến cao tốc nối với đại lộ qua sông. Trong thành phố tự xây, đầu tự do của đoạn cao tốc dài từ 36 m được coi là cửa ngõ. Xe quá cảnh cần hai cửa ngõ có đường đi hợp lệ. Khách mua sắm cần cửa hàng đang mở và lối ra. Hành khách và kiện hàng quá cảnh được thống kê riêng với dân số và hàng giao tại chỗ.
+- Tìm đường xét hướng đến nút, đường một chiều, vị trí quay đầu, thời gian và mức ùn tắc. Xe có thể vòng qua một dãy phố để tới đúng phía đường. Người đi bộ chờ tại vạch, các hướng xe cắt qua vạch nhường đường đến khi người cuối cùng qua hết.
+- Hành trình phụ thuộc giờ làm, giờ học, nhu cầu mua sắm và tình trạng hàng trong kho. Khu mẫu chạy trước một số chuyến từ cửa ngõ để khi vào game đã có xe trên đường. Game không tự thêm cao tốc vào bản lưu cũ.
+- Khi thu nhỏ, xe chuyển sang mô hình đơn giản, dùng chung bộ đệm đồ họa. Mỗi dấu xe vẫn gắn với một chuyến. Giới hạn tối đa là 1.560 xe và 1.150 người đi bộ cùng lúc, tùy sức chứa của mạng đường.
+- Chạy `node tools/check-density.mjs` để đo 240 giây mô phỏng, lấy mẫu mỗi 0,1 giây. Bài thử kiểm tra đường đi và về của người làm việc bên kia sông, số xe khác nhau trên phần cầu vượt mặt nước, hai tuyến cao tốc, chuyến ra khỏi thành phố và độ phủ các đoạn đường.
+
 ## Giai đoạn 5 • Nhịp sống
 
 Chọn **Khu mẫu** để xem hai bờ sông Hàn, rồi mở **Nhịp sống** trên thanh công cụ trái. Với một bản đồ mới, xây đường, tạo khu ở cùng nơi làm việc và chờ công trình hoàn tất. Chọn hình tâm ngắm trong bảng để bay đến đoạn đang có xe. Đồng hồ thành phố tiến một ngày sau 12 phút ở tốc độ 1×. Buổi sáng cao điểm từ 6 giờ 30 đến 9 giờ, buổi chiều từ 16 đến 19 giờ.

@@ -37,7 +37,14 @@ export function civicSync(m){
  }
  if(m.city.showcase&&!s.seeded){
   s.seeded=true
-  const nearest=(kind,list)=>{const f=m.plants.find(a=>a.kind===kind);return f&&(ranking(m,f,list.filter(a=>a.edge===f.edge&&distance(f.point,a.point)>23))[0]||ranking(m,f,list.filter(a=>distance(f.point,a.point)>45))[0])}
+  // Compare actual approach distances, including any median detour.
+  const nearest=(kind,list)=>{
+   const f=m.plants.find(a=>a.kind===kind)
+   if(!f)return
+   const candidates=ranking(m,f,list.filter(a=>distance(f.point,a.point)>23)).slice(0,24)
+   const cost=a=>m.map.route(f,a)?.reduce((d,l)=>d+l.end-l.start,0)??Infinity
+   return candidates.filter(a=>Number.isFinite(cost(a))&&m.map.route(a,f)).sort((a,b)=>cost(a)-cost(b))[0]
+  }
   incident(m,'fire',nearest('fire',m.shops))
   incident(m,'police',nearest('police',m.businesses))
   incident(m,'ambulance',nearest('clinic',m.homes))
@@ -50,7 +57,9 @@ export function lessons(m,p){
  if(!k||p.age>=18&&p.education<3)return false
  if(p.schoolDay===m.day||m.hour<6.55||m.hour>10.5)return p.age<18
  const schools=m.plants.filter(a=>a.kind===k&&a.available&&(m.desks.get(a.id)||0)<Math.floor(a.capacity))
- for(const a of ranking(m,p.home,schools)){
+ // A slightly longer walk can avoid an almost-full campus.
+ const cost=a=>distance(p.home.point,a.point)+90*(m.desks.get(a.id)||0)/a.capacity
+ for(const a of schools.filter(a=>a.component===p.home.component).sort((a,b)=>cost(a)-cost(b))){
   const foot=distance(p.home.point,a.point)<225&&m.footpath(p.home,a,315)
   if(!foot){
    if((m.shuttles.get(a.id)||0)>=a.fleet||!m.map.route(p.home,a)||!m.map.route(a,p.home))continue

@@ -271,3 +271,8 @@ body.flowing #notice{bottom:calc(var(--pad) + 305px)}
 @media(max-height:740px){#flowPanel #flowTabs button{height:33px}#flowTabs button svg{display:none}#flowSummary{padding:4px 0}#flowHeading{gap:5px}}
 #tripPin{position:absolute;z-index:2;pointer-events:none;transform:translate(-50%,-135%);font-size:11px;white-space:nowrap;font-weight:600;background:#123238ee;border:1px solid #83f4cc;color:#baffeb;border-radius:11px;box-shadow:0 4px 11px #10231c40;padding:6px 10px}
 #tripPin:after{position:absolute;content:'';width:9px;height:9px;left:calc(50% - 5px);bottom:-6px;transform:rotate(45deg);background:#123238;border:solid #83f4cc;border-width:0 1px 1px 0}
+#trafficShortcuts:not([hidden]){display:flex;gap:5px;margin:0 0 8px}
+#trafficShortcuts button{display:flex;gap:5px;align-items:center;justify-content:center;flex:1;background:#50e7bf14;color:#d8f7ee;border:1px solid #64eac931;border-radius:11px;font-size:12px;min-height:35px;padding:4px 2px}
+#trafficShortcuts button b{color:var(--mint);font-variant-numeric:tabular-nums}
+#trafficShortcuts button:hover{background:#50e7bf29}
+@media(max-width:400px){#trafficShortcuts button{font-size:11px}#rush{font-size:10px}}

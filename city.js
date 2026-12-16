@@ -10,13 +10,14 @@ export function initial(managed=false,land={version:2,points:[]}){
 function validateJourneys(m,bad){
  const int=Number.isSafeInteger,finite=Number.isFinite
  const table=(a,max)=>Array.isArray(a)&&a.length<=max
- const address=id=>int(id)||typeof id==='string'&&/^(west|east|b[-0-9/]+_[-0-9/]+)$/.test(id)
+ const address=id=>int(id)||typeof id==='string'&&/^(west|east|g[-0-9/]+|b[-0-9/]+_[-0-9/]+)$/.test(id)
  const point=p=>p&&[p.x,p.y,p.z,p.yaw].every(finite)
+ if(m.departures!=null&&(!int(m.departures)||m.departures<0))bad()
  if(!finite(m.time)||!int(m.seq)||m.seq<0||!int(m.cursor)||m.cursor<0||
   !table(m.people,40000)||!table(m.journeys,52000)||!table(m.homes,530000))bad()
  for(const r of m.homes)if(!table(r,2)||r.length!==2||!int(r[0])||!int(r[1])||r[1]<0||r[1]>5000)bad()
  for(const r of m.people)if(!table(r,15)||![9,15].includes(r.length)||!int(r[0])||r[1]!=null&&!int(r[1])||!r.slice(2).every(finite))bad()
- const tasks={civic:['collect','unload','aid','admit','discharge','rescue','patrol','return'],person:['study','board','ride','work','shop','home'],freight:['load','drop','export','return'],bus:['bus']}
+ const tasks={regional:['visit','exit'],civic:['collect','unload','aid','admit','discharge','rescue','patrol','return'],person:['study','board','ride','work','shop','home'],freight:['load','drop','export','return'],bus:['bus']}
  const states=['drive','walk','leaving','parking','queue','blocked','service','waiting','riding']
  const seen=new Set()
  for(const v of m.journeys){
@@ -28,6 +29,7 @@ function validateJourneys(m,bad){
    ![v.distance,v.speed,v.cruise,v.pace,v.cargo,v.purchases].every(finite))bad()
   if(v.special!=null&&!['garbage','fire','ambulance','school','police'].includes(v.special))bad()
   if(v.kind==='civic'&&!v.special)bad()
+  if(v.kind==='regional'&&(!int(v.units)||!['coach','haul','visitor','transit'].includes(v.merchant)))bad()
   seen.add(v.id)
   if(v.kind==='person'&&!int(v.person)||v.kind==='bus'&&v.plan.length!==2||
      v.kind==='freight'&&(!int(v.units)||!int(v.order)||v.cargo>v.units))bad()

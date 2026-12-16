@@ -6,14 +6,14 @@ import {clamp,nearestPoint,sample,place,along,connector} from './lanes.js'
 import {entrance,footways} from './footpaths.js'
 import {fleetSpecs} from './fleet.js'
 
-export const actions={
+export const actions={visit:'Ghé mua sắm',exit:'Đi liên tỉnh',
  collect:'Đi thu rác',unload:'Đến điểm xử lý',aid:'Đến đón bệnh nhân',admit:'Đến cơ sở y tế',discharge:'Đưa người bệnh về',rescue:'Đi cứu hỏa',patrol:'Đi xử lý tin báo',study:'Đi học',
  work:'Đi làm',shop:'Mua sắm',home:'Về nhà',load:'Đến lấy hàng',drop:'Giao hàng',
  export:'Xuất hàng',return:'Về bãi xe',bus:'Đón trả khách',board:'Ra trạm',ride:'Đi xe buýt'
 }
-const service={collect:'Đang thu rác',unload:'Đang đổ rác',aid:'Sơ cứu',admit:'Đang điều trị',discharge:'Đã về nhà',rescue:'Đang chữa cháy',patrol:'Xử lý tin báo',study:'Đang học',work:'Đang làm việc',shop:'Chọn hàng',home:'Đã về nhà',load:'Đang bốc hàng',drop:'Đang dỡ hàng',
+const service={visit:'Đang mua sắm',exit:'Rời thành phố',collect:'Đang thu rác',unload:'Đang đổ rác',aid:'Sơ cứu',admit:'Đang điều trị',discharge:'Đã về nhà',rescue:'Đang chữa cháy',patrol:'Xử lý tin báo',study:'Đang học',work:'Đang làm việc',shop:'Chọn hàng',home:'Đã về nhà',load:'Đang bốc hàng',drop:'Đang dỡ hàng',
  export:'Dỡ hàng xuất',return:'Đã về bãi',bus:'Đón trả khách',board:'Chờ xe buýt',ride:'Đang trên xe'}
-const wait={collect:3,unload:5,aid:4,admit:36,discharge:3,rescue:9,patrol:6,study:90,load:4,drop:3,export:4,return:3,home:2,shop:5,bus:5,board:0,ride:0,work:30}
+const wait={visit:12,exit:1.5,collect:3,unload:5,aid:4,admit:36,discharge:3,rescue:9,patrol:6,study:90,load:4,drop:3,export:4,return:3,home:2,shop:5,bus:5,board:0,ride:0,work:30}
 export const minute=h=>String(Math.floor(h)%24).padStart(2,'0')+':'+String(Math.floor(h*60)%60).padStart(2,'0')
 export function status(v){
  if(!v)return 'Ở nhà'
@@ -32,7 +32,7 @@ export function status(v){
 }
 const mix=n=>{n=Math.imul(n^(n>>>16),0x7feb352d);n=Math.imul(n^(n>>>15),0x846ca68b);return (n^(n>>>16))>>>0}
 const same=(a,b)=>a?.id===b?.id
-const stats=()=>({trips:0,delivered:0,imports:0,exports:0,sold:0,shifts:0,home:0,stockouts:0,produced:0,rides:0,orders:0})
+const stats=()=>({trips:0,delivered:0,imports:0,exports:0,sold:0,shifts:0,home:0,stockouts:0,produced:0,rides:0,orders:0,regional:0,passengers:0,throughCargo:0})
 function interpolate(a,b,t){
  const f=t*t*(3-2*t),angle=b.yaw-a.yaw
  return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,z:a.z+(b.z-a.z)*f,
@@ -66,7 +66,7 @@ export class Journeys{
    if(!['parking','leaving'].includes(row.state)&&row.resume!=='parking')delete row.transfer
    journeys.push(structuredClone(row))
   }
-  return {schema:2,homes:[...this.households],time:this.time,seq:this.seq,cursor:this.cursor,stock:[...this.stock],totals:{...this.totals},people,journeys}
+  return {schema:2,departures:this.departures,homes:[...this.households],time:this.time,seq:this.seq,cursor:this.cursor,stock:[...this.stock],totals:{...this.totals},people,journeys}
  }
  restore(rows){
   for(const row of rows){
@@ -100,7 +100,7 @@ export class Journeys{
  }
  refreshPlaces(){
   this.places=new Map(this.addresses)
-  for(const a of this.gates.concat(this.stops))this.places.set(a.id,a)
+  for(const a of this.gates.concat(this.stops,this.portals))this.places.set(a.id,a)
   for(const a of this.places.values()){
    const l=this.map.links[a.edge]
    a.component=l.component;a.point=entrance(this.map,a)
@@ -154,6 +154,9 @@ export class Journeys{
   }
   this.records=null
   this.residents=people;this.profiles=here
+  const gcd=(a,b)=>b?gcd(b,a%b):a
+  this.stride=Math.max(1,Math.floor(people.length*.381966))
+  while(people.length&&gcd(this.stride,people.length)!==1)this.stride++
   let workers=0,employed=0
   // Keep existing contracts when the district grows. Only vacancies are filled.
   for(const p of people){
@@ -165,11 +168,14 @@ export class Journeys{
     const local=this.map.links[p.home.edge].jobs
     const consider=b=>{
      if(!b?.slots||b===p.home||this.city.services&&((b.zone===7&&p.education<3)||(b.zone===5&&p.education<2)))return
-     const d=distance(p.home.point,b.point)
+     const meters=distance(p.home.point,b.point)
+     // Some commuters prioritize a job matching their trade over proximity.
+     const preferred=p.id%5===0&&b.zone===[5,6,7][(p.id>>>8)%3]
+     const d=meters-(preferred?2600:0)
      if(d<score){best=b;score=d}
     }
-    if(p.id%4===0)for(const b of local)consider(b)
-    for(let i=0;i<6;i++)consider(jobs[mix(p.id+i)%jobs.length])
+    if(p.id%3===0)for(const b of local)consider(b)
+    for(let i=0;i<9;i++)consider(jobs[mix(p.id+i)%jobs.length])
     if(!best)for(const b of jobs){consider(b);if(best)break}
     if(best){p.work=best;best.slots--}
    }
@@ -235,7 +241,7 @@ export class Journeys{
     if(moving||v.origin.bus||dest.bus)return this.block(v,moving)
     v.walk=false;v.plan[v.stage].walk=false
    }else{
-    if(this.walkers.length>=370)return
+    if(this.walkers.length>=this.maxWalkers)return
     Object.assign(v,path)
     v.u=0
     if(moving){
@@ -250,7 +256,7 @@ export class Journeys{
     v.alongRoad=false;this.walkers.push(v);return
    }
   }
-  if(this.cars.length>=540)return
+  if(this.cars.length>=this.maxCars)return
   let origin=v.origin
   if(moving){
    let best=14
@@ -265,10 +271,14 @@ export class Journeys{
   if(!path||path.some(p=>p.a.link.type===0&&v.width>2.12))return this.block(v,moving)
   const first=path[0],lane=this.laneFor(path,0,v.model),entry=place(first.a,first.start,lane)
   if(!this.gapAt(v,this.cars,first.a,lane,first.start,1.6)||
-    this.cars.some(o=>o.leg.a!==first.a&&distance(o.pos,entry)<(o.length+v.length)*.49+.22))return
+    this.cars.some(o=>o.leg.a!==first.a&&Math.abs(o.pos.x-entry.x)<o.length+v.length&&distance(o.pos,entry)<(o.length+v.length)*.49+.22))return
   const from=v.pos
   v.path=path;this.enter(v,0);v.passed=false;v.clearance=0
   v.state='leaving';v.alongRoad=false;v.departed=this.time
+  if(!moving&&origin.external){
+   v.speed=first.a.link.kind.speed/3.6*v.cruise*.73;v.state='drive'
+   this.cars.push(v);return
+  }
   v.transfer={from,to:v.pos,t:0,duration:Math.max(.75,distance(from,v.pos)/3.5)}
   v.pos=from;this.cars.push(v)
  }
@@ -292,7 +302,7 @@ export class Journeys{
  arrive(v){
   this.totals.trips++
   v.speed=0;v.brake=true;v.turn=0;v.wait=0;v.path=[];v.index=0
-  if(v.walk){this.beginService(v);return}
+  if(v.walk||v.dest.external){this.beginService(v);return}
   const to=entrance(this.map,v.dest,true)
   to.yaw=v.pos.yaw
   v.state='parking';v.transfer={from:v.pos,to,t:0,duration:Math.max(1.2,distance(v.pos,to)/3.5)}
@@ -309,7 +319,14 @@ export class Journeys{
  finishService(v){
   const t=this.totals,p=v.person,a=v.dest,quantity=this.stock.get(a.id)||0
   if((v.kind==='civic'||v.task==='study')&&!serve(this,v))return
-  if(v.task==='load'){
+  if(v.task==='exit'){
+   t.regional++
+   if(v.cargo)t.throughCargo+=v.cargo
+   else t.passengers+=v.units
+  }else if(v.task==='visit'){
+   if(quantity&&a.running!==false){this.stock.set(a.id,quantity-1);t.sold++;taxes(this,1,.035);this.record(v,'Đã mua hàng')}
+   else this.record(v,'Không mua được hàng')
+  }else if(v.task==='load'){
    if(!a.gate&&quantity<v.units){v.remaining=1;return}
    if(!a.gate)this.stock.set(a.id,quantity-v.units)
    v.cargo=v.units
@@ -347,7 +364,7 @@ export class Journeys{
    v.origin=a;v.stage=1-v.stage;this.start(v);return
   }
   if(++v.stage===v.plan.length){
-   v.state='done';v.result=v.kind==='civic'?'Đã về trạm':v.task==='return'?'Đã về bãi':v.purchases?'Đã mang hàng về nhà':'Đã về nhà'
+   v.state='done';v.result=v.kind==='regional'?'Đã rời thành phố':v.kind==='civic'?'Đã về trạm':v.task==='return'?'Đã về bãi':v.purchases?'Đã mang hàng về nhà':'Đã về nhà'
    v.remaining=12;v.stage--;this.record(v,v.result)
    if(p){p.trip=null;p.last=v}
    if(v.kind==='freight')t.orders++

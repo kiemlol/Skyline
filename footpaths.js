@@ -99,7 +99,7 @@ export function footways(map){
    for(const arc of arcs){
     const start=pts.at(-1).s
     arc.pts.forEach(add)
-    if(arc.node)crossings.push({node:arc.node,start,end:pts.at(-1).s})
+    if(arc.node)crossings.push({node:arc.node,edge:arc.to>>2,start,end:pts.at(-1).s})
    }
    side(b,ends[b.id][(end.id>>1)%2],d.d,d.side).forEach(add)
   }
