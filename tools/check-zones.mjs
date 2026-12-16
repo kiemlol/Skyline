@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import {City} from '../city.js'
+import {zones,validateDistrict} from '../district.js'
+import {intersects} from '../parcels.js'
+import {modelFor,cityModels} from '../buildings.js'
+import kit from '../buildings.json' with {type:'json'}
+import * as T from 'three'
+const flat={sample:(x,z,s)=>s?0:.005,load(){},serialize:()=>'{}'}
+const p=(x,z)=>({x,z})
+const street=(c,type=1)=>c.build(c.quote({mode:'straight',type,points:[p(0,0),p(200,0)]}))
+const c=new City({...flat})
+assert.ok(street(c))
+assert.ok(c.lots.some(p=>p.row===5))
+assert.equal(c.district.count,0)
+const initial=c.serialize()
+delete initial.district
+c.load(initial)
+assert.equal(c.district.count,0)
+assert.equal(zones.length,9)
+assert.equal(kit.kits.length,73)
+assert.equal(new Set(kit.kits.map(k=>k.name)).size,73)
+assert.throws(()=>validateDistrict({cells:[[1,1,12]],buildings:[]}))
+assert.throws(()=>c.load({...initial,district:{cells:[[1,1,0]],buildings:[]}}))
+c.rate=0;c.paint([0],1)
+assert.equal(c.district.active,0)
+assert.equal(c.district.sites[0].stage,0)
+c.tick(40);assert.equal(c.district.sites[0].stage,0)
+c.rate=1;c.tick(2);assert.equal(c.district.sites[0].stage,1)
+c.load(initial)
+const ids=c.lots.filter(l=>l.side===1&&l.col<5).map(p=>p.id)
+for(let zone=1;zone<=8;zone++){
+ c.load(initial)
+ let id
+ const site=()=>c.district.sites.find(s=>s.front.id===id)
+ assert.ok(c.paint(ids,zone))
+ assert.ok(c.district.sites.length)
+ id=c.district.sites.find(s=>s.stage===1).front.id
+ const s=site()
+ assert.ok(s.d>=zones[zone].min&&s.w>=zones[zone].min)
+ assert.equal(s.front.row,0)
+ assert.equal(s.cells.length,s.w*s.d)
+ assert.equal(s.stage,1)
+ assert.equal(modelFor(s).zone,zone)
+ c.rate=0;c.tick(120)
+ assert.equal(s.stage,1)
+ c.rate=1
+ const progress=new Set()
+ for(let i=0;i<48;i++){c.tick(1);progress.add(s.stage)}
+ assert.deepEqual([...progress],[1,2,3,4,5])
+ const saved=JSON.parse(JSON.stringify(c.serialize()))
+ c.load(saved)
+ assert.deepEqual(c.serialize().district,saved.district)
+ assert.equal(site().stage,5)
+ assert.ok(c.paint(ids,0))
+ assert.equal(c.district.count,0)
+ assert.ok(c.undo());assert.ok(c.district.count)
+ assert.equal(site().stage,5)
+ assert.ok(c.undo(true));assert.equal(c.district.count,0)
+}
+c.load(initial)
+const front=c.lots.find(p=>p.row===0&&p.side===1)
+assert.ok(c.paint([front.id],1))
+const house=c.district.sites[0]
+const before=modelFor(house)
+c.tick(190);assert.equal(house.level,2)
+c.tick(190);assert.equal(house.level,3)
+assert.ok(modelFor(house).floors>before.floors)
+c.tick(36)
+const scene=new T.Scene(),update=cityModels(scene,c.field)
+assert.ok(update(c.district,{x:0,z:0,dist:.09},2,0))
+const mesh=scene.getObjectByName(modelFor(house).name)
+assert.ok(mesh?.isInstancedMesh)
+const matrix=new T.Matrix4()
+mesh.getMatrixAt(0,matrix)
+const direction=new T.Vector3(0,0,1).transformDirection(matrix)
+assert.ok(direction.x*front.nx+direction.z*front.nz<-.999)
+assert.ok(c.field.nearRoad(house.x,house.z))
+const del=c.quote({mode:'delete',points:[p(110,0)],type:1})
+assert.ok(c.build(del))
+assert.equal(c.lots.length,0)
+assert.equal(c.district.sites.length,0)
+assert.ok(c.undo());assert.equal(c.district.sites[0].level,3)
+assert.ok(c.build(c.quote({mode:'straight',type:1,points:[p(100,-100),p(100,100)]})))
+assert.ok(c.district.count,'existing zoning retained after subdivision')
+const city=new City({...flat})
+assert.ok(city.build(city.quote({mode:'blocks',type:1,points:[p(0,0),p(256,0),p(256,256)]})))
+const groups=Object.values(Object.groupBy(city.lots,l=>l.block))
+assert.equal(groups.filter(g=>new Set(g.map(p=>p.edge)).size===4).length,4)
+for(const mode of ['curve','straight']){
+ const city=new City({...flat})
+ const points=mode==='curve'?[p(0,0),p(150,190),p(300,0)]:[p(0,0),p(220,0)]
+ assert.ok(city.build(city.quote({mode,type:1,points})))
+ assert.ok(city.lots.length>40)
+ for(const a of city.lots)for(const b of city.lots)if(a.id<b.id)assert.ok(!intersects(a,b))
+}
+const highway=new City({...flat})
+assert.ok(street(highway,4));assert.equal(highway.lots.length,0)
+const coastal=new City({...flat,sample:(x,z,s)=>s?(x>.1?22:0):(z<-.025?-.001:.005)})
+assert.ok(street(coastal))
+assert.ok(coastal.lots.every(p=>p.z>=-21.1&&p.x<97))
+console.log('Eight zone types, 73 models, construction, upgrades, street access, merging, undo, migration and coastal lots passed.')

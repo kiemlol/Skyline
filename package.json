@@ -1,0 +1,24 @@
+{
+  "name": "danang",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "test": "node tools/check.mjs && node tools/check-editor.mjs && node tools/check-roads.mjs && node tools/check-bends.mjs && node tools/check-joins.mjs && node tools/check-controls.mjs && node tools/check-scene.mjs && node tools/check-zones.mjs && node tools/check-planning.mjs && node tools/check-architecture.mjs && node tools/check-people.mjs && node tools/check-journeys.mjs && node tools/check-traffic.mjs && node tools/check-mobility-ui.mjs && node tools/check-services.mjs && node tools/check-civic-ui.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/be-vietnam-pro": "^5.3.1",
+    "lucide": "^1.92.0",
+    "playwright": "^1.66.0",
+    "three": "^0.187.0",
+    "vite": "^8.4.3"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

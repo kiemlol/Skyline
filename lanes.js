@@ -1,0 +1,211 @@
+// World metres in X,Z. A positive lateral offset is on the driver's right.
+import {junctions} from './junctions.js'
+import {types,distance,project} from './roads.js'
+export const clamp=(v,l,h)=>Math.max(l,Math.min(h,v))
+export function sample(link,d,offset=0){
+ const ps=link.pts,s=clamp(d,0,link.len)+ps[0].d
+ let lo=0,hi=ps.length-1
+ while(hi-lo>1){const k=(lo+hi)>>1;if(ps[k].d<=s)lo=k;else hi=k}
+ const a=ps[lo],b=ps[hi],t=(s-a.d)/Math.max(.00001,b.d-a.d)
+ const mix=k=>a[k]+(b[k]-a[k])*t
+ let nx=mix('nx'),nz=mix('nz')
+ const scale=Math.hypot(nx,nz)||1;nx/=scale;nz/=scale
+ const width=p=>p.half?p.half-p.walk:link.half
+ const w=width(a)+(width(b)-width(a))*t
+ if(Math.abs(offset)<=link.half)offset*=w/link.half
+ else offset=Math.sign(offset)*(w+Math.abs(offset)-link.half)
+ return {x:mix('x')+nx*offset,z:mix('z')+nz*offset,y:mix('y'),nx,nz,yaw:Math.atan2(nz,-nx),pitch:Math.atan2(b.y-a.y,b.d-a.d)}
+}
+export function nearestPoint(link,p){
+ let best=Infinity,d=0
+ for(let i=1;i<link.pts.length;i++){
+  const a=link.pts[i-1],b=link.pts[i],q=project(p,a,b)
+  if(q.d<best){d=a.d-link.pts[0].d+q.t*(b.d-a.d);best=q.d}
+ }
+ return {d,gap:best}
+}
+export function lightState(node,id,t){
+ if(node.rule!=='signal')return 'free'
+ const axis=node.axes.get(id),phase=(t+node.delay)%24
+ if(phase>=19)return 'red'
+ const u=phase-axis*9.5
+ return u<0||u>=8.7?'red':u<7.3?'green':'amber'
+}
+export function turnAt(a,b){
+ if(a.link===b.link)return -1
+ const h=a.endYaw-b.startYaw,d=Math.atan2(Math.sin(h),Math.cos(h))
+ return Math.abs(d)<.46?0:Math.sign(d)
+}
+export function laneOffset(arc,lane){
+ const l=arc.link
+ if(l.type===0)return (l.one?0:1.045)*arc.sign
+ return l.one?arc.sign*(-l.half+(lane+.5)*l.step):arc.sign*(lane+.5)*l.step
+}
+export function place(arc,u,lane){
+ const p=sample(arc.link,arc.sign>0?u:arc.len-u,laneOffset(arc,lane))
+ if(arc.sign<0){p.yaw+=Math.PI;p.pitch*=-1}
+ return p
+}
+// Single-source shortest paths. The same heap implementation runs in the worker and
+// synchronously for the first query before a worker result is available.
+function tree(adj,start){
+ const costs=new Float64Array(adj.length).fill(Infinity),prev=new Int32Array(adj.length).fill(-1)
+ const heap=[[0,start]]
+ costs[start]=0
+ while(heap.length){
+  const [cost,u]=heap[0],last=heap.pop()
+  if(heap.length){
+   let i=0
+   while(i*2+1<heap.length){
+    let c=i*2+1
+    if(c+1<heap.length&&heap[c+1][0]<heap[c][0])c++
+    if(heap[c][0]>=last[0])break
+    heap[i]=heap[c];i=c
+   }
+   heap[i]=last
+  }
+  if(cost!==costs[u])continue
+  for(const [to,weight,id] of adj[u]){
+   const d=cost+weight
+   if(d>=costs[to])continue
+   prev[to]=id;costs[to]=d
+   let i=heap.length
+   while(i>0&&heap[(i-1)>>1][0]>d){heap[i]=heap[(i-1)>>1];i=(i-1)>>1}
+   heap[i]=[d,to]
+  }
+ }
+ return {prev,costs}
+}
+export function laneMap(city){
+ const {links,joins}=junctions(city.alignment,city.network)
+ const nodes=Array.from(city.network.nodes.values(),(n,index)=>({...n,index,axes:new Map(),delay:index*7%24,rule:'yield'}))
+ const byId=new Map(nodes.map(n=>[n.id,n])),arcs=[],adj=nodes.map(()=>[])
+ for(const {node,arms} of joins){
+  const j=byId.get(node.id)
+  j.arms=arms
+  if(arms.length<3)continue
+  const major=arms.reduce((a,b)=>a.kind.width>b.kind.width?a:b)
+  for(const a of arms)j.axes.set(a.i,Math.abs(a.dx*major.dx+a.dz*major.dz)>.66?0:1)
+  const choice=city.controls?.[j.id]
+  j.uturn=choice==='turn'||choice==='circle'
+  j.radius=Math.min(5,...arms.map(a=>Math.min(a.cut*.55,a.w-a.kind.walk-.65)))
+  j.rule=choice==='turn'?'signal':(choice==='circle'&&j.radius<2)?'yield':choice||(arms.length>3||major.w>=10?'signal':'yield')
+ }
+ for(const [i,l] of links.entries()){
+  const e=city.network.edges[i],k=types[l.type],one=city.roads[i].one||0,half=k.width/2-k.walk
+  Object.assign(l,{id:i,kind:k,half,one,len:l.pts.at(-1).d-l.pts[0].d,step:half*2/k.lanes,
+   lanes:one?k.lanes:Math.ceil(k.lanes/2),arcs:[],a:byId.get(e.from),b:byId.get(e.to),load:0})
+  for(const sign of [1,-1]){
+   if(one&&one!==sign)continue
+   const from=sign>0?l.a:l.b,to=sign>0?l.b:l.a
+   const a={id:arcs.length,link:l,sign,from,to,len:l.len}
+   a.startYaw=place(a,0,0).yaw;a.endYaw=place(a,a.len,0).yaw
+   arcs.push(a);l.arcs.push(a)
+   adj[from.index].push([to.index,l.len*3.6/k.speed+(to.rule==='signal'?4:to.links.length>2?2:.15),a.id])
+  }
+ }
+ // Separate local labour markets when a bridge or connecting road is removed.
+ for(const start of nodes){
+  if(start.component!==undefined)continue
+  start.component=start.index
+  const stack=[start]
+  while(stack.length){
+   const n=stack.pop()
+   for(const id of n.links){
+    const l=links[id],other=l.a===n?l.b:l.a
+    l.component=start.index
+    if(other.component!==undefined)continue
+    other.component=start.index;stack.push(other)
+   }
+  }
+ }
+ const cache=new Map()
+ let worker
+ const limit=Math.min(256,Math.ceil(650000/Math.max(1,nodes.length)))
+ function cacheTree(n,t){
+  if(cache.size>=limit)cache.delete(cache.keys().next().value)
+  cache.set(n,t)
+ }
+ function refresh(){
+  for(const list of adj)for(const row of list){
+   const a=arcs[row[2]],l=a.link
+   row[1]=l.len*3.6/l.kind.speed*(1+l.load*3)+(a.to.rule==='signal'?4:a.to.links.length>2?2:.15)
+  }
+  if(worker)worker.postMessage({adj,starts:Array.from(cache.keys()).slice(-limit)})
+  else cache.clear()
+ }
+ if(typeof Worker!=='undefined'&&nodes.length){
+  try{
+   const src='const solve='+tree.toString()+';onmessage=({data:{adj,starts}})=>{for(const n of starts){const r=solve(adj,n);postMessage({n,r},[r.costs.buffer,r.prev.buffer])}}'
+   const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}))
+   worker=new Worker(url);URL.revokeObjectURL(url)
+   worker.onmessage=({data:{n,r}})=>cacheTree(n,r)
+   worker.onerror=()=>{worker?.terminate();worker=null;cache.clear()}
+   worker.postMessage({adj,starts:nodes.slice(0,Math.min(80,limit)).map(n=>n.index)})
+  }catch{worker=null}
+ }
+ function route(origin,dest){
+  if(!origin||!dest)return null
+  const first=links[origin.edge],last=links[dest.edge]
+  if(!first||!last)return null
+  let best=Infinity,path
+  for(const a of first.arcs){
+   if(origin.direction&&a.sign!==origin.direction)continue
+   const start=a.sign>0?origin.d:a.len-origin.d
+   for(const b of last.arcs){
+    if(dest.direction&&b.sign!==dest.direction)continue
+    const end=b.sign>0?dest.d:b.len-dest.d
+    if(a===b&&end>start+.2)return [{a,start,end}]
+    const n=a.to.index,m=b.from.index
+    if(!cache.has(n))cacheTree(n,tree(adj,n))
+    const {costs,prev}=cache.get(n)
+    const cost=(a.len-start)*3.6/first.kind.speed+costs[m]+end*3.6/last.kind.speed
+    if(cost>=best)continue
+    const middle=[]
+    for(let v=m;v!==n;){
+     const arc=arcs[prev[v]]
+     middle.push({a:arc,start:0,end:arc.len});v=arc.from.index
+    }
+    middle.reverse()
+    const proposal=[{a,start,end:a.len},...middle,{a:b,start:0,end}]
+    if(proposal.some((v,i)=>i&&v.a.link===proposal[i-1].a.link&&v.a.from.links.length>1&&!v.a.from.uturn))continue
+    best=cost;path=proposal
+   }
+  }
+  return path||null
+ }
+ return {nodes,links,arcs,route,refresh,dispose:()=>worker?.terminate(),get background(){return !!worker}}
+}
+// Join consecutive lanes at the same mouths as the rendered pavement.
+export function connector(a,lane,b,nextLane){
+ const p=place(a,a.len,lane),q=place(b,0,nextLane),n=a.to
+ const pts=[p],span=distance(p,q)
+ if(n.rule==='circle'){
+  const r=n.radius+1.36
+  const alpha=Math.atan2(p.z-n.z,p.x-n.x),beta=Math.atan2(q.z-n.z,q.x-n.x)
+  const sweep=(alpha-beta+Math.PI*2)%(Math.PI*2)
+  const steps=Math.max(4,Math.ceil(sweep*5))
+  for(let i=0;i<=steps;i++){
+   const ang=alpha-sweep*i/steps
+   pts.push({x:n.x+Math.cos(ang)*r,z:n.z+Math.sin(ang)*r,y:p.y+(q.y-p.y)*i/steps})
+  }
+ }else if(span>.18){
+  const h=span*(a.link===b.link?.68:.40)
+  for(let i=1;i<9;i++){
+   const t=i/9,u=1-t,f=t*t*(3-2*t)
+   pts.push({x:p.x+(q.x-p.x)*f+3*t*u*h*(u*Math.sin(p.yaw)-t*Math.sin(q.yaw)),
+    z:p.z+(q.z-p.z)*f+3*t*u*h*(u*Math.cos(p.yaw)-t*Math.cos(q.yaw)),y:p.y+(q.y-p.y)*f})
+  }
+ }
+ pts.push(q)
+ let length=0
+ for(let i=1;i<pts.length;i++){length+=distance(pts[i-1],pts[i]);pts[i].s=length}
+ pts[0].s=0
+ return {pts,length}
+}
+export function along(pts,u){
+ let i=1
+ while(i<pts.length-1&&pts[i].s<u)i++
+ const a=pts[i-1],b=pts[i],t=clamp((u-a.s)/Math.max(.00001,b.s-a.s),0,1)
+ return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,y:a.y+(b.y-a.y)*t,yaw:Math.atan2(b.x-a.x,b.z-a.z),pitch:Math.atan2(b.y-a.y,b.s-a.s)}
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.vite/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.blend[0-9]*
+*.zip
+/DaNang.html
+.DS_Store

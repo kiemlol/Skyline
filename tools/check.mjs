@@ -1,0 +1,50 @@
+import {Field} from '../field.js'
+import {forest} from '../ecology.js'
+import * as T from 'three'
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+const field=new Field(readFileSync('public/danang.bin').buffer)
+const x=3.5,z=.3
+assert.ok(field.sample(107*(108.228-108.155),110.67*(16.065-16.063))<0)
+assert.ok(field.sample(107*(108.279-108.155),110.67*(16.065-16.112))>.25)
+const h=field.sample(x,z)
+function brush(action,xpos=x){
+ field.begin(x,z)
+ field.stamp(xpos,z,160,10,action)
+ field.end()
+}
+brush('up')
+assert.ok(field.sample(x,z)>h+.009)
+brush('down')
+assert.ok(Math.abs(field.sample(x,z)-h)<.00011)
+brush('lake')
+assert.ok(field.sample(x,z)<-.009)
+const saved=field.serialize()
+field.undo()
+assert.ok(field.sample(x,z)>0)
+field.undo(true)
+assert.equal(field.sample(x,z),-.01)
+brush('restore')
+assert.equal(field.sample(x,z),h)
+field.load(saved)
+assert.equal(field.sample(x,z),-.01)
+brush('flat',x+.15)
+assert.ok(field.sample(x+.15,z)<-.009)
+const old=field.serialize()
+brush('smooth',x+.22)
+assert.notEqual(field.serialize(),old)
+const scene=new T.Scene()
+const vegetation=forest(scene,field,false,{})
+const cam=new T.PerspectiveCamera(43,1.77,.001,150)
+const mx=13.268,mz=-5.201,mh=field.sample(mx,mz)
+cam.position.set(mx,mh+.12,mz+.15)
+cam.lookAt(mx,mh,mz)
+cam.updateMatrixWorld()
+vegetation(cam,.2,1,0,true)
+let trees=0
+scene.traverse(t=>{if(t.isInstancedMesh)trees+=t.count})
+assert.ok(trees>0)
+console.log(trees,'instances across',scene.children.length-2,'chunks')
+vegetation(cam,.2,1,0,false)
+assert.equal(scene.children.length,2)
+console.log('Editing and vegetation passed')
