@@ -1,3 +1,4 @@
+import {checkMarket} from './market.js'
 import {checkUrban} from './access.js'
 import {newServices,validateServices,reserve,refresh} from './civic-data.js'
 import {District,validateDistrict} from './district.js'
@@ -10,6 +11,7 @@ export function initial(managed=false,land={version:2,points:[]}){
 }
 function validateJourneys(m,bad){
  checkUrban(m.urban,bad)
+ checkMarket(m.market,bad)
  const int=Number.isSafeInteger,finite=Number.isFinite
  const table=(a,max)=>Array.isArray(a)&&a.length<=max
  if(m.families){
@@ -18,7 +20,7 @@ function validateJourneys(m,bad){
    f.moves.some(r=>!table(r,2)||r.length!==2||!r.every(int))||!f.married.every(int)||
    f.children.some(r=>!table(r,2)||!int(r[0])||!int(r[1]?.family)||!int(r[1]?.day)))bad()
  }
- const address=id=>int(id)||typeof id==='string'&&/^(west|east|s[0-9]+|p[-0-9/]+|g[-0-9/]+|b[-0-9/]+_[-0-9/]+)$/.test(id)
+ const address=id=>int(id)||typeof id==='string'&&/^(west|east|l[0-9]+|s[0-9]+|p[-0-9/]+|g[-0-9/]+|b[-0-9/]+_[-0-9/]+)$/.test(id)
  const point=p=>p&&[p.x,p.y,p.z,p.yaw].every(finite)
  if(m.departures!=null&&(!int(m.departures)||m.departures<0))bad()
  if(!finite(m.time)||!int(m.seq)||m.seq<0||!int(m.cursor)||m.cursor<0||
@@ -35,6 +37,8 @@ function validateJourneys(m,bad){
    v.plan.some(a=>!a||!address(a.id)||!tasks[v.kind].includes(a.task))||
    !table(v.history,8)||v.history.some(a=>!table(a,2)||!finite(a[0])||typeof a[1]!=='string')||
    ![v.distance,v.speed,v.cruise,v.pace,v.cargo,v.purchases].every(finite))bad()
+  if(v.groceries!=null&&(!int(v.groceries)||v.groceries<0||v.groceries>v.purchases))bad()
+  if(v.good!=null&&(!int(v.good)||v.good<0||v.good>=6)||v.legStart!=null&&!finite(v.legStart))bad()
   if(v.crash!=null&&!int(v.crash)||v.bay!=null&&!address(v.bay)||v.parked&&!point(v.parked)||
      v.line!=null&&!int(v.line)||v.dir!=null&&![1,-1].includes(v.dir))bad()
   if(v.special!=null&&!['garbage','fire','ambulance','school','police'].includes(v.special))bad()

@@ -137,14 +137,19 @@ export class District{
   const ratio=(base,need,have)=>clamp(Math.round(base+32*Math.log2((need+50)/(have+50))),16,99)
   this.demand=[ratio(86,industry+shops+offices,homes),ratio(68,homes*.4,shops),
    ratio(72,homes*.5+shops*.2,industry),ratio(57,homes*.35+shops*.3,offices)]
+  if(this.pressure){
+   this.demand=this.demand.map((n,i)=>Math.round(n*.48+this.pressure[i]*.52))
+   this.demand.push(this.pressure[4])
+  }
+  const need=s=>s.zone===5&&this.pressure?this.demand[4]:this.demand[zones[s.zone].group]
   let changed=force,finished=0,active=0
   const free=Math.max(1,Math.ceil(this.sites.length**.47))
   const pending=[]
   for(const s of this.sites){
-   const demand=this.demand[zones[s.zone].group]
+   const demand=need(s)
    if(s.start==null){pending.push(s);continue}
    let age=(now-s.start)*120
-   if(!paused&&s.inService!==false&&age>130+s.seed%49&&s.level<3&&demand>=38){
+   if(!paused&&!s.vacant&&s.growing!==false&&(s.value??50)>22&&s.inService!==false&&age>130+s.seed%49&&s.level<3&&demand>=38){
     s.level++;s.start=now;age=0;changed=true
    }
    const progress=age/(14+s.w*s.d*.62+3*s.level)
@@ -155,11 +160,11 @@ export class District{
   }
   // Start a limited number of projects per wave, weighted by relative demand.
   if(!paused&&active<free&&pending.length){
-   const rank=s=>this.demand[zones[s.zone].group]+(s.seed%29)
+   const rank=s=>need(s)+(s.seed%29)
    pending.sort((a,b)=>rank(b)-rank(a))
    for(const s of pending){
     if(active>=free)break
-    const demand=this.demand[zones[s.zone].group]
+    const demand=need(s)
     if(!force&&clock%Math.ceil(100/demand))continue
     s.start=now;s.stage=1;active++;changed=true
    }

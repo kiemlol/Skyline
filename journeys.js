@@ -1,3 +1,5 @@
+import {loadCargo,deliver,cargoName} from './logistics.js'
+import {goods,resetMarket,saveMarket,revenue,sale,workPayment} from './market.js'
 import {households,newBook} from './households.js'
 import {dynamics} from './driving.js'
 import {manoeuvre,transferPose} from './steering.js'
@@ -36,12 +38,13 @@ export function status(v){
 const mix=n=>{n=Math.imul(n^(n>>>16),0x7feb352d);n=Math.imul(n^(n>>>15),0x846ca68b);return (n^(n>>>16))>>>0}
 const same=(a,b)=>a?.id===b?.id
 const stats=()=>({trips:0,delivered:0,imports:0,exports:0,sold:0,shifts:0,home:0,stockouts:0,produced:0,rides:0,orders:0,regional:0,passengers:0,throughCargo:0})
-const savedFields=['crash','line','dir','bay','parked','diverted','change','special','base','patient','call','called','response','urgent','id','model','kind','plan','stage','state','pos','distance','speed','cruise','lane','targetLane','u','index','passed','wait','turn','brake','cargo','units','remaining','transfer','progress','pace','started','history','result','retry','alongRoad','boarded','crossing','shiftEnd','purchases','order','blockedAt','resume','legDistance','merchant','homeBound','departed','stopTime']
+const savedFields=['groceries','good','legStart','crash','line','dir','bay','parked','diverted','change','special','base','patient','call','called','response','urgent','id','model','kind','plan','stage','state','pos','distance','speed','cruise','lane','targetLane','u','index','passed','wait','turn','brake','cargo','units','remaining','transfer','progress','pace','started','history','result','retry','alongRoad','boarded','crossing','shiftEnd','purchases','order','blockedAt','resume','legDistance','merchant','homeBound','departed','stopTime']
 const numeric=n=>Number.isFinite(n)&&n>=0
 export class Journeys{
  get hour(){return (this.city.calendar%1)*24}
  get day(){return Math.floor(this.city.calendar)}
  reset(old){
+  resetMarket(this,old)
   this.familyBook=structuredClone(old?.families||newBook(this.day))
   this.personId=(home,i)=>mix(home+i*1033)
   this.tracks=new Map();this.profiles=new Map();this.cars=[];this.walkers=[]
@@ -66,7 +69,7 @@ export class Journeys{
    if(!['parking','leaving'].includes(row.state)&&row.resume!=='parking')delete row.transfer
    journeys.push(structuredClone(row))
   }
-  return {schema:2,families:structuredClone(this.familyBook),urban:structuredClone(this.urban),departures:this.departures,homes:[...this.households],time:this.time,seq:this.seq,cursor:this.cursor,stock:[...this.stock],totals:{...this.totals},people,journeys}
+  return {schema:2,market:saveMarket(this),families:structuredClone(this.familyBook),urban:structuredClone(this.urban),departures:this.departures,homes:[...this.households],time:this.time,seq:this.seq,cursor:this.cursor,stock:[...this.stock],totals:{...this.totals},people,journeys}
  }
  restore(rows){
   for(const row of rows){
@@ -138,6 +141,7 @@ export class Journeys{
    this.pop+=count
    for(let i=0;i<count&&people.length<40000;i++){
     const id=mix(home.id+i*1033),old=this.profiles.get(id),row=this.records?.get(id)
+    if(this.absent.has(id)){this.pop--;continue}
     const p=old||{id,age:i===0?19+id%42:2+id%81,workDay:row?.[2]??-1,shopDay:row?.[3]??-1,
      cash:row?.[4]??(120+id%260),food:row?.[5]??(id%3),shifts:row?.[6]??0,lastHome:row?.[7]??-1,ate:row?.[8]??this.day}
     if(!old){
@@ -154,8 +158,18 @@ export class Journeys{
     if(!p.trip&&p.work&&this.day>this.familyBook.day&&(p.work.running===false&&this.city.services||distance(p.work.point,home.point)>1500&&(id+this.day)%21===0)){
      p.work=null;this.familyBook.changes++
     }
-    if(p.age>63||!p.work?.slots||p.work.component!==home.component&&!p.trip)p.work=null
-    else p.work.slots--
+    if(!p.trip&&p.work&&this.day>this.familyBook.day&&(id+this.day)%7===0){
+     const options=markets.get(home.component)||[]
+     for(let j=0;j<5;j++){
+      const offer=options[mix(id+j)%options.length]
+      if(!offer?.slots||offer.running===false||offer.firm.wage<p.work.firm.wage+.14)continue
+      if(this.city.services&&(offer.zone===7&&p.education<3||offer.zone===5&&p.education<2))continue
+      if(distance(offer.point,home.point)>distance(p.work.point,home.point)+350)continue
+      p.work=offer;this.familyBook.changes++;break
+     }
+    }
+    if(!p.trip&&(p.age>63||!(p.work?.slots>0)||p.work.component!==home.component))p.work=null
+    if(p.work)p.work.slots=Math.max(0,p.work.slots-1)
     people.push(p);here.set(id,p)
    }
   }
@@ -168,18 +182,18 @@ export class Journeys{
   let workers=0,employed=0
   // Keep existing contracts when the district grows. Only vacancies are filled.
   for(const p of people){
-   if(p.age<18||p.age>63)continue
+   if(p.age<18||p.age>63){p.income=0;continue}
    workers++
    const jobs=markets.get(p.home.component)
    if(!p.work&&jobs?.length){
     let best,score=Infinity
     const local=this.map.links[p.home.edge].jobs
     const consider=b=>{
-     if(!b?.slots||b===p.home||this.city.services&&((b.zone===7&&p.education<3)||(b.zone===5&&p.education<2)))return
+     if(!b?.slots||b.firm?.closed||b===p.home||this.city.services&&((b.zone===7&&p.education<3)||(b.zone===5&&p.education<2)))return
      const meters=distance(p.home.point,b.point)
      // Some commuters prioritize a job matching their trade over proximity.
      const preferred=p.id%5===0&&b.zone===[5,6,7][(p.id>>>8)%3]
-     const d=meters-(preferred?2600:0)
+     const d=meters-(preferred?2600:0)-((b.firm?.wage||1)-1)*440
      if(d<score){best=b;score=d}
     }
     if(p.id%3===0)for(const b of local)consider(b)
@@ -188,8 +202,18 @@ export class Journeys{
     if(best){p.work=best;best.slots--}
    }
    p.income=p.work?6+((p.id>>>11)%90)/10+(p.work.zone===7?7:p.work.zone===5?3:0):0
+   p.income*=p.work?.firm?.wage||1
    if(this.city.services)p.income*=.7+.15*p.education
    if(p.work)employed++
+  }
+  for(const a of this.homes){a.people=0;a.income=0;a.adults=0;a.idle=0}
+  for(const a of this.businesses){a.hired=0;a.vacancies=a.slots}
+  for(const p of people){
+   p.home.people++;p.home.income+=p.income||0
+   if(p.age<18||p.age>63)continue
+   p.home.adults++
+   if(p.work)p.work.hired++
+   else p.home.idle++
   }
   const scale=this.pop/Math.max(1,people.length)
   this.employed=Math.min(this.jobs,Math.round(employed*scale));this.unemployed=Math.round(workers*scale)-this.employed
@@ -218,7 +242,7 @@ export class Journeys{
   const action=v.plan[v.stage]
   v.task=action.task;v.dest=this.places.get(action.id);v.reason=actions[v.task]
   v.walk=action.walk;v.path=[];v.index=0;v.join=null;v.wait=0;v.passed=false;v.clearance=0
-  v.diverted=false;v.change=null;v.legDistance=0;v.speed=0;v.turn=0;v.brake=false;v.crossing=false;v.waiting=false
+  v.diverted=false;v.change=null;v.legStart=v.distance;v.legDistance=0;v.speed=0;v.turn=0;v.brake=false;v.crossing=false;v.waiting=false
   v.alongRoad=false;v.state='queue';v.retry=this.time
   if(!v.dest){v.dest={id:action.id,name:'Địa chỉ tạm ngắt',point:v.pos};return this.block(v,false)}
   if(v.task==='ride'){v.state='waiting';this.record(v,'Chờ xe buýt');return}
@@ -376,44 +400,45 @@ export class Journeys{
    if(v.cargo)t.throughCargo+=v.cargo
    else t.passengers+=v.units
   }else if(v.task==='visit'){
-   if(quantity&&a.running!==false){this.stock.set(a.id,quantity-1);t.sold++;taxes(this,1,.035);this.record(v,'Đã mua hàng')}
+   if(quantity&&a.running!==false){this.stock.set(a.id,quantity-1);t.sold++;sale(this,a,true);this.record(v,'Đã mua hàng')}
    else this.record(v,'Không mua được hàng')
   }else if(v.task==='load'){
-   if(!a.gate&&quantity<v.units){v.remaining=1;return}
-   if(!a.gate)this.stock.set(a.id,quantity-v.units)
-   v.cargo=v.units
-   this.record(v,'Nhận '+v.units+' kiện')
+   if(!loadCargo(this,v,a)){v.remaining=1;return}
+   this.record(v,'Nhận '+v.units+' kiện · '+cargoName(v))
   }else if(v.task==='drop'||v.task==='export'){
    const n=Math.min(v.cargo,4)
-   v.cargo-=n
-   if(v.task==='export')t.exports+=n
-   else{
-    t.delivered+=n;this.stock.set(a.id,quantity+n)
-    if(v.merchant==='import')t.imports+=n
-   }
-   this.record(v,'Đã giao '+n+' kiện')
+   v.legDistance=v.distance-(v.legStart||0)
+   v.cargo-=n;deliver(this,v,a,n)
+   this.record(v,'Đã giao '+n+' kiện · '+cargoName(v))
   }else if(v.task==='shop'){
    if(quantity&&p.cash>=35&&a.running!==false){
-    taxes(this,1,.035)
+    sale(this,a)
     this.stock.set(a.id,quantity-1);p.cash-=35;v.purchases++;t.sold++
-    this.record(v,'Đã mua • 35.000 ₫')
+    const kind=a.firm.good
+    v.groceries=(v.groceries||0)+Number(kind===1||kind===2)
+    this.record(v,'Đã mua '+goods[kind][1].toLowerCase()+' · 35.000 ₫')
    }else{
     if(!quantity)t.stockouts++
     this.record(v,a.running===false?'Cửa hàng mất điện hoặc nước':quantity?'Không đủ tiền':'Hết hàng')
    }
   }else if(v.task==='leisure'){
-   p.cash=Math.max(0,p.cash-20);p.health=Math.min(100,p.health+1)
-   this.record(v,'Đã nghỉ ngơi và ăn uống')
+   if(a.running===false)this.record(v,'Địa điểm đóng cửa')
+   else{
+    revenue(this,a,Math.min(20,p.cash))
+    p.cash=Math.max(0,p.cash-20);p.health=Math.min(100,p.health+1)
+    this.record(v,'Đã nghỉ ngơi và ăn uống')
+   }
   }else if(v.task==='work'){
    this.staff.set(a.id,Math.max(0,(this.staff.get(a.id)||0)-1))
    const paid=a.running!==false
    if(paid){p.shifts++;t.shifts++}
    const gross=paid?Math.round(p.income*1000/26):0
+   workPayment(this,a,gross)
    taxes(this,0,gross/1000)
    const pay=Math.round(gross*(1-(this.city.services?.rates[0]||0)/100))
    p.cash+=pay;this.record(v,'Nhận lương ca '+pay+' nghìn ₫')
   }else if(v.task==='home'){
-   p.lastHome=this.day;p.food+=v.purchases;t.home++
+   p.lastHome=this.day;p.food+=v.groceries??v.purchases;t.home++
   }
   if(v.task==='pickup'){v.pos=v.parked||entrance(this.map,a,true);v.parked=null;v.bay=null}
   if(v.kind==='bus'){

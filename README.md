@@ -1,6 +1,21 @@
-# Đà Nẵng • Giai đoạn 6.5
+# Đà Nẵng • Giai đoạn 7
 
 Bản đồ địa hình 3D, cải tạo đất và xây dựng mạng đường. Không có đường hoặc nhà dựng sẵn khi bắt đầu thành phố mới. Tệp Song-Han.json cung cấp một ví dụ độc lập.
+
+## Bản 15 • Giai đoạn 7 • Kinh tế và chuỗi cung ứng
+
+Mở **Khu mẫu → Kinh tế**. Chọn **Công ty → Nhà máy → Định vị** để xem nguyên liệu, thành phẩm, số lao động và thu chi. **Vận tải → Theo đơn hàng** mở hành trình thật của một xe tải. Có thể chạm vào công trình để xem thông tin. Thành phố mới vẫn bắt đầu trên bản đồ trống.
+
+1. **Doanh nghiệp**. Vốn, tiền thuê, điện nước, tiền lương, tiền hàng, vận chuyển và thuế được tính riêng cho từng công trình. Doanh nghiệp lỗ nhiều ngày giảm tuyển dụng, giảm lương và có thể xuống cấp. Cạn vốn hoặc lỗ sáu ngày liên tiếp mà ngày cuối không có doanh thu sẽ khiến mặt bằng bỏ trống. Sau ít nhất ba ngày, doanh nghiệp mới có thể vào nếu nhu cầu đủ cao.
+2. **Sản xuất**. Sáu chuỗi gồm gỗ thành nội thất, nông sản thành thực phẩm, hải sản thành thủy sản, khoáng sản thành vật liệu, vải thành quần áo và linh kiện thành điện tử. Nhà máy cần người làm việc, nguyên liệu và điện nước. Hàng chỉ rời kho khi bốc lên xe và được ghi nhận ở đích khi dỡ. Đường bị đứt có thể làm đơn bị treo. Đơn đi qua kho cần hai chuyến độc lập.
+3. **Việc làm**. Trình độ, lương, khoảng cách và chỗ trống ảnh hưởng đến lựa chọn công việc. Người thất nghiệp lâu ngày và còn ít tiền có thể rời thành phố. Một suất nhà ở trống do di cư có thể được lấp lại sau tám ngày.
+4. **Đất đai**. Giá trị dựa trên khoảng cách tới mặt nước, trường học, cơ sở y tế đang hoạt động, công viên, độ ồn, tắc đường, rác và ô nhiễm. Điểm này tác động đến tiền thuê, chuyển nhà và nâng cấp. Chọn thẻ này để đặt công viên.
+5. **Nhu cầu**. Năm thanh ở Tổng quan hiển thị nhu cầu nhà ở, thương mại, công nghiệp, văn phòng và du lịch. Du lịch tác động đến ô khách sạn. Các thanh chi phối ưu tiên khởi công và nâng cấp.
+6. **Vận tải**. Chọn công trình rồi chạm phía đất trống cạnh đường dài ít nhất 50 m. Cảng Tiên Sa và Liên Chiểu cần mép nước trong phạm vi 180 m. Không đặt sẵn cảng trên bản đồ. Kho, ga, nhà ga hàng không và công viên được đặt thử trong Khu mẫu. Cửa ngõ đường bộ tiếp tục hoạt động khi chưa xây cảng. Cảng, ga và sân bay dùng lịch tiếp nhận hàng cùng mô hình thu nhỏ tại chỗ. Phần ngoài thành phố chưa có mạng đường sắt, hàng hải hay hàng không điều khiển riêng.
+7. **Chính sách**. Điều chỉnh thuế cá nhân, thuế theo nhóm và mức riêng của sáu ngành sản xuất. Thuế doanh nghiệp tính trên doanh thu mô phỏng. Trợ cấp tính theo từng doanh nghiệp mỗi ngày. Ưu đãi đầu tư giảm ba điểm phần trăm thuế và tăng nhu cầu. Các khoản vay dùng chung sổ nợ với mục Hạ tầng trong chế độ Quản lý.
+8. **Báo cáo và bản đồ**. Biểu đồ gộp theo ngày, tháng 30 ngày hoặc năm 365 ngày, lưu tối đa 730 ngày đã đóng sổ. GDP là ước tính giá trị tăng thêm trong trò chơi. Lương bình quân và tỷ lệ thất nghiệp được lấy trung bình khi gộp kỳ. Bản đồ có tám lớp, từ giá đất đến mật độ xe hàng đang chạy. Các giá trị tiền dùng k cho nghìn và tr cho triệu đồng.
+
+Tạo lại mô hình từ gốc kho mã bằng `blender -b -t 2 --python-exit-code 1 --python tools/trade.py`. Tệp `DaNang-Logistics.blend` và bộ hình học `trade.json` dùng chung kích thước. Chạy `node tools/check-market.mjs` để kiểm tra chuỗi hàng, các lớp bản đồ, sổ sách, phá sản, lưu và tải. Chạy `npm test` để kiểm tra toàn dự án.
 
 ## Bản 14 • Sinh hoạt đô thị
 

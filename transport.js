@@ -1,3 +1,6 @@
+import {marketPanel} from './market-panel.js'
+import {tradeView} from './trade-view.js'
+import {cargoName} from './logistics.js'
 import {lifePanel} from './life-panel.js'
 import {congestion} from './driving.js'
 import {distantTraffic} from './traffic-lod.js'
@@ -51,9 +54,16 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    const l=sim.map.links[0];fly(sample(l,l.len*.5),.18)
   }else notify('Xây đường và quy hoạch hoặc mở Khu mẫu')
  }
+ const drawTrade=tradeView(root)
+ const market=marketPanel(sim,{fly,save,notify,track(v){setMode('cargo');inspect(v);follow=true}})
  const life=lifePanel(sim,{fly,notify,save,personName,track(v){setMode(v.person?'people':'cars');inspect(v);follow=true}})
  function setMode(name){
   life.reset(name)
+  market.reset(name==='market')
+  $('flowTabs').hidden=$('lifeTabs').hidden=name==='market'
+  $('flowHeading').firstElementChild.lastChild.textContent=name==='market'?' Kinh tế':' Nhịp sống'
+  $('economy').setAttribute('aria-expanded',name==='market')
+  $('mobility').setAttribute('aria-expanded',name!=='market')
   clear();mode=name
   for(const b of panel.querySelectorAll('[data-flow]'))b.setAttribute('aria-pressed',b.dataset.flow===name)
   $('flowActions').hidden=name!=='rules'
@@ -68,12 +78,13 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    sim.sync()
    if(state.dist>1&&sim.map.links.length)focus()
   }
-  clear();life.reset();active=v;panel.hidden=!v;$('tripPin').hidden=true
+  clear();life.reset();market.reset(false);$('economy').setAttribute('aria-expanded',false);active=v;panel.hidden=!v;$('tripPin').hidden=true
   document.body.classList.toggle('flowing',v)
   $('mobility').setAttribute('aria-expanded',v)
   if(v)setMode('cars')
  }
  $('flowLegend').innerHTML=colors.map((c,i)=>'<span style="--color:'+c+'">'+classes[i]+'</span>').join('')
+ $('economy').onclick=()=>{open(true);setMode('market')}
  $('flowExit').onclick=()=>open(false)
  $('mobility').onclick=()=>open(!active)
  $('flowFocus').onclick=()=>{follow=false;focus()}
@@ -186,8 +197,9 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   $('findBlocked').textContent='Chờ đường · '+blocked
   $('tripBack').hidden=$('nextTrip').hidden=!selected
   const extra=['parking','homes','transit'].includes(mode)&&!!m.map.links.length
-  info.hidden=$('flowFoot').hidden=extra
+  info.hidden=$('flowFoot').hidden=extra||mode==='market'
   $('lifePanel').hidden=!extra
+  if(mode==='market')return market.render()
   if(extra)return life.render()
   let body,help,action
   if(!m.map.links.length){
@@ -216,7 +228,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    const detail=v.kind==='regional'?v.units+(v.merchant==='haul'?' kiện hàng':' người'):
     v.special==='garbage'?Math.round(v.cargo)+' / 800 kg':
     v.kind==='civic'?(v.response!=null?'Tiếp cận sau '+Math.round(v.response)+' giây':v.state==='queue'?'Chờ lối ra':v.state==='blocked'?'Chờ đường':v.task==='return'?'Về trạm':'Đang đến hiện trường')+(v.patient!=null?' · '+personName(v.patient):''):
-    v.kind==='freight'?'Đơn #'+v.order+' · '+v.cargo+'/'+v.units+' kiện trên xe':
+    v.kind==='freight'?'Đơn #'+v.order+' · '+v.cargo+'/'+v.units+' kiện trên xe · '+cargoName(v):
     p?personName(p.id)+' · '+fmt(p.cash*1000)+' ₫ · '+Math.round(p.health)+'% sức khỏe · Bậc '+p.education:
     'Xe buýt · '+[...m.tracks.values()].filter(w=>w.state==='riding'&&w.boarded===v.id).length+' khách'
    const log=$('tripLog')
@@ -272,7 +284,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   if(!active||!sim.map.links.length)return
   const h=hit(e);if(!h)return
   const p={x:h.x*1000,z:h.z*1000}
-  if(life.handle(p))return
+  if(market.handle(p)||life.handle(p))return
   if(mode==='rules'){
    if(reg==='one'){
     const l=nearest(p)
@@ -377,10 +389,11 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   }
   if(!root.parent)scene.add(root)
   const frame=Math.floor(sim.time*[12,20,30][q])
-  const k=[frame,city.rev,state.dist.toFixed(4),Math.round(state.x*100),Math.round(state.z*100),amp,heat,selected?.id,q,sim.routeDraft?.join()].join('/')
+  const k=[frame,city.rev,state.dist.toFixed(4),Math.round(state.x*100),Math.round(state.z*100),amp,heat,selected?.id,q,market.layer,sim.routeDraft?.join()].join('/')
   if(k===lastDraw)return false
   lastDraw=k
   const detail=Math.min(q,state.dist<.16?2:state.dist<.43?1:0)
+  drawTrade(sim,amp,market.layer)
   street(sim,state,amp,heat,selected,detail)
   const cars=[],walk=[],publicCars=[],focus=center()
   const far=state.dist>[.44,.67,.94][q],simpleWalk=state.dist>[.20,.34,.48][q]

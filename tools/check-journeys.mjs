@@ -30,6 +30,7 @@ const restore=v=>{
 }
 const p=m.residents[0]
 p.work=m.addresses.get(2);c.district.revision++;m.sync()
+m.addresses.get(3).firm.good=1 // The shopper buys food for the household.
 const pay=Math.round(p.income*1000/26)
 const cash=p.cash,food=p.food,stock=m.stock.get(3)
 let w=m.create(p.home,[{id:2,task:'work',walk:true},{id:3,task:'shop',walk:true},{id:1,task:'home',walk:true}],2,p,'person',{shiftEnd:c.calendar+20/720})

@@ -119,7 +119,7 @@ export function cityModels(scene,field){
    const cx=s.x-s.nx*(s.d*8-d-1.8)*.5,cz=s.z-s.nz*(s.d*8-d-1.8)*.5
    const y=s.y*amp+.55,angle=Math.atan2(-s.nx,-s.nz)
    const place=[cx,y,cz],height=m.height
-   const tint=(.89+(s.seed%20)*.01)*(district.night?(s.power===false?.22:.84):1)
+   const tint=(s.vacant?.45:1)*(.89+(s.seed%20)*.01)*(district.night?(s.power===false?.22:.84):1)
    add(base,place,angle,w,Math.max(.55,5.4*amp),d,1)
    if(s.ruined)add(stepKits[s.ruined===2?1:3],place,angle,w,(s.ruined===2?1.7:height*.38)*vertical,d,.65)
    else if(s.stage<5){

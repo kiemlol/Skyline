@@ -191,7 +191,7 @@ export function zoning({city,hit,target,state,notify,save,undo,roads,closeOthers
    $('zoneBack').disabled=!city.history.length;$('zoneNext').disabled=!city.future.length
    if(inspect&&city.lots[inspect.id]!==inspect)clear()
    const s=inspect?.site
-   const need=d.demand[zones[kind].group]
+   const need=kind===5&&d.pressure?d.pressure[4]:d.demand[zones[kind].group]
    const key=[d.revision,city.rev,kind,mode,ids.size,inspect?.id,city.rate,need].join('/')
    if(key!==last){
     last=key

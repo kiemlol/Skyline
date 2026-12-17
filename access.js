@@ -33,7 +33,7 @@ function register(m,l,a){
  }
 }
 const cell=(p,i=0,j=0)=>(Math.floor(p.x/130)+i)+'/'+(Math.floor(p.z/130)+j)
-function road(m,p){
+export function road(m,p){
  let best=24,res
  for(const l of m.map.links){
   if(!l.type||l.type===4||l.len<35)continue
@@ -64,7 +64,7 @@ export function buildAccess(m,p,kind){
  m.city.rev++;m.accessRev++;m.lastPeriod=-Infinity;m.sync()
  return null
 }
-function footprint(city,l,d,side){
+export function footprint(city,l,d,side){
  const center=sample(l,d,side*(l.kind.width/2+8)),cells=[]
  city.district.around(center.x,center.z,19,p=>{
   const x=p.x-center.x,z=p.z-center.z

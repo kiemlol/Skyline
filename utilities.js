@@ -146,11 +146,12 @@ export function utilities(m,dt=0){
   u.unsafe+=Number(a.dirty)
   a.burning=alert.has(a.id)
   a.site.ruined=damage.get(a.id)||0
-  a.running=a.power&&a.water&&!a.burning&&!a.site.ruined
+  a.running=a.power&&a.water&&!a.burning&&!a.site.ruined&&!a.firm?.closed
   a.site.inService=a.running
   const amount=Math.min(800,(m.bins.get(a.id)??(m.city.showcase?20+a.id%48:0))+day*(1+(m.households.get(a.id)||0)*.9+a.site.w*a.site.d*(a.zone===6?2.4:.34)))
   m.bins.set(a.id,amount)
   a.full=amount>105
+  Object.assign(a.site,{full:a.full,polluted:a.polluted,dirty:a.dirty})
   u.bins+=amount
   if(a.full)u.pressure++
  }

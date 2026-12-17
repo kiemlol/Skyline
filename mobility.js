@@ -1,8 +1,10 @@
+import {seedTrade,connectHubs,freight,produce} from './logistics.js'
+import {prepareMarket,demand} from './market.js'
 import {urbanDefaults,accessNetwork,reserveBays,parkingFor,transitPlan,sendBuses} from './access.js'
 import {dynamics,safeSpeed,signals} from './driving.js'
 import {startChange,steer} from './steering.js'
 import {boundaries,intensity,regional} from './regional.js'
-import {connect,taxes} from './utilities.js'
+import {connect} from './utilities.js'
 import {civicInit,civicSync,civicStep,lessons} from './civic.js'
 import {Journeys} from './journeys.js'
 import {laneMap,sample,place,turnAt,lightState,walkPhase,clamp,nearestPoint,connector,along} from './lanes.js'
@@ -69,7 +71,7 @@ export class Mobility extends Journeys{
    }
   }
   const period=Math.floor(this.time/10)
-  if(!changed&&this.revision===c.district.revision&&period===this.lastPeriod)return
+  if(!changed&&this.revision===c.district.revision&&period===this.lastPeriod&&this.market.day===this.day)return
   this.lastPeriod=period;this.revision=c.district.revision
   this.addresses=new Map();this.businesses=[];this.shops=[];this.factories=[];this.homes=[]
   for(const l of this.map.links){l.addresses=[];l.jobs=[]}
@@ -101,7 +103,11 @@ export class Mobility extends Journeys{
    accessNetwork(this);this.accessKey=this.accessRev
   }
   this.refreshPlaces()
+  if(fresh&&c.showcase&&c.services&&!c.mobility)seedTrade(this)
+  connectHubs(this)
+  prepareMarket(this)
   this.population()
+  demand(this)
   if(fresh&&c.mobility?.schema===2){
    this.restore(c.mobility.journeys)
    for(const v of this.tracks.values())if(v.state==='service'&&v.task==='work')this.staff.set(v.dest.id,(this.staff.get(v.dest.id)||0)+1)
@@ -185,66 +191,18 @@ export class Mobility extends Journeys{
  retail(home,person){
   let best,cost=Infinity
   for(const s of this.shops){
-   if(s.running===false||s.id===home.id||s.component!==home.component)continue
+   if(s.running===false||s.firm?.closed||s.id===home.id||s.component!==home.component)continue
    // Shops with a queue longer than their current stock are less attractive.
    const available=this.stock.get(s.id)-(this.buyers.get(s.id)||0)
    const d=distance(s.point,home.point)
    const preferred=person&&person.id%7===0&&s.zone===5
-   const score=d*(preferred?.44:1)+(available>0?0:140-available*18)
+   const food=person?.food===0&&(s.firm.good===1||s.firm.good===2)
+   const score=d*(preferred?.44:1)+(available>0?0:140-available*18)-(food&&available>0?56:0)
    if(score<cost){best=s;cost=score}
   }
   return best
  }
- freight(){
-  const jobs=[...this.tracks.values()].filter(v=>v.kind==='freight'&&v.state!=='done')
-  const limit=Math.min(48,Math.ceil(this.shops.length/5)+Math.ceil(this.factories.length/20))
-  if(jobs.length>=limit||!this.gates.length)return
-  const demand=this.shops.filter(b=>this.stock.get(b.id)<=5&&!this.wanted.has(b.id))
-  const access=b=>Math.min(...this.gates.map(g=>distance(g.point,b.point)))
-  demand.sort((a,b)=>this.stock.get(a.id)-this.stock.get(b.id))
-  // Among equally urgent requests, give one slot to the closest border shop.
-  if(demand.length){
-   const nearGate=demand.reduce((best,b)=>this.stock.get(b.id)===this.stock.get(best.id)&&access(b)<access(best)?b:best)
-   demand.splice(demand.indexOf(nearGate),1);demand.unshift(nearGate)
-  }
-  const free=f=>this.stock.get(f.id)-(this.reserved.get(f.id)||0)
-  const busy=new Set(jobs.map(v=>v.plan[0].id))
-  const near=(list,a)=>list.filter(b=>b.component===a.component).sort((x,y)=>distance(a.point,x.point)-distance(a.point,y.point))
-  const viable=(a,b)=>a.id===b.id||!!this.map.route(a,b)
-  const order=(depot,source,clients,type)=>{
-   if(!depot||!source||!clients.length||!viable(depot,source)||!viable(source,clients[0]))return
-   if(clients[1]&&!viable(clients[0],clients[1]))clients.pop()
-   if(!viable(clients.at(-1),depot))return
-   const units=4*clients.length
-   const plan=[{id:source.id,task:'load'},...clients.map(b=>({id:b.id,task:b.gate?'export':'drop'})),{id:depot.id,task:'return'}]
-   const v=this.create(depot,plan,type==='export'?50+this.seq%5:42+this.seq%8,null,'freight',
-    {units,merchant:type,order:this.seq+1})
-   busy.add(source.id)
-   if(!source.gate)this.reserved.set(source.id,(this.reserved.get(source.id)||0)+units)
-   for(const b of clients)if(!b.gate)this.wanted.set(b.id,4)
-   jobs.push(v);return true
-  }
-  const budget=Math.min(limit,jobs.length+8)
-  const surplus=this.factories.filter(f=>free(f)>=12&&!busy.has(f.id))
-  if(surplus.length&&(!demand.length||limit>2)&&jobs.filter(v=>v.merchant==='export').length<Math.ceil(limit*.14)){
-   const pair=this.gates.map(g=>[g,near(surplus,g)[0]]).filter(x=>x[1]).sort(([a,b],[c,d])=>distance(a.point,b.point)-distance(c.point,d.point))[0]
-   if(pair)order(pair[1],pair[1],[pair[0]],'export')
-  }
-  if(!demand.length)return
-  const offset=this.freightCursor++%demand.length
-  for(let j=0;j<Math.min(demand.length,32)&&jobs.length<budget;j++){
-   const b=demand[(j+offset)%demand.length]
-   if(this.wanted.has(b.id))continue
-   const factories=near(this.factories.filter(f=>free(f)>=4&&!busy.has(f.id)),b)
-   const gate=near(this.gates,b)[0],f=factories[0]
-   const source=!gate||f&&(busy.has(gate.id)||distance(f.point,b.point)<distance(gate.point,b.point)*1.35+40)?f:gate
-   if(!source||busy.has(source.id))continue
-   const second=near(demand.filter(s=>s!==b&&!this.wanted.has(s.id)),b).find(c=>distance(c.point,b.point)<350)
-   const clients=second&&(source.gate||free(source)>=8)?[b,second]:[b]
-   const yard=source.gate?source:near(this.factories,source).find(f=>f!==source&&distance(f.point,source.point)<180)||gate||source
-   if(!order(yard,source,clients,source.gate?'import':'delivery')&&yard!==source)order(source,source,[b],'delivery')
-  }
- }
+ freight(){freight(this)}
  schedule(p){
   if(p.trip||lessons(this,p))return
   if(p.ate!==this.day){p.food=Math.max(0,p.food-1);p.ate=this.day}
@@ -328,15 +286,7 @@ export class Mobility extends Journeys{
    if(counts[0]>=this.target&&counts[1]>=this.footTarget)break
   }
  }
- economy(){
-  for(const f of this.factories){
-   const staff=this.staff.get(f.id)||0
-   if(!staff||f.running===false)continue
-   const made=Math.min(80-this.stock.get(f.id),Math.ceil(staff*f.site.level*(f.full?.5:1)))
-   taxes(this,2,made*.1)
-   this.stock.set(f.id,this.stock.get(f.id)+made);this.totals.produced+=made
-  }
- }
+ economy(){produce(this)}
  enter(v,index){
   v.index=index;v.leg=v.path[index];v.u=v.leg.start
   v.lane=v.targetLane=laneFor(v.path,index,v.model)

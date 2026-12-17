@@ -285,3 +285,26 @@ body.flowing #notice{bottom:calc(var(--pad) + 305px)}
 #accessPins{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
 #accessPins span{position:absolute;transform:translate(-50%,-105%);border-radius:9px;border:2px solid white;background:#135f87;color:white;font-weight:bold;font-size:12px;padding:4px;min-width:26px;text-align:center;box-shadow:0 2px 6px #0005}
 #accessPins .draft{background:#ffc452;color:#172b2e}
+
+#rail #economy{color:#a2ebad;background:#75be731a}
+#marketPanel{font-size:12px;line-height:1.45;color:#d5e5e8;font-variant-numeric:tabular-nums}
+#marketTabs,.econTools,.econGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:6px 0}
+#marketTabs{grid-template-columns:repeat(4,minmax(0,1fr));border-block:var(--line);padding:6px 0}
+#marketPanel button{font-size:12px;background:#ffffff0f;height:auto;min-height:34px;padding:4px;line-height:1.2}
+#marketPanel button[aria-pressed=true]{background:var(--mint);color:#102e2c}
+#marketPanel small{font-size:11px;color:#afc5c8}
+#marketPanel h4,#marketPanel p{margin:6px 0}
+#marketPanel h4{color:#fff;font-size:14px}
+.econRow,.econLegend,.econBar{display:flex;align-items:center;gap:6px;justify-content:space-between;margin:6px 0}
+.econRow button{flex:1}
+.econRow b{text-align:center;min-width:52%}
+.econGrid>div{padding:5px 3px;text-align:center;border-radius:8px;background:#02141652}
+.econGrid b{display:block;color:#f4fffc;font-size:14px;line-height:1.5}
+.econBar span{width:95px}
+.econBar b{width:34px;text-align:right}
+.econBar i,.econLegend i{display:block;flex:1;height:7px;border-radius:8px;background:#ffffff14}
+.econLegend i{background:linear-gradient(90deg,#f25852,#ffb44c,#efd365,#6fd4bb,#16ad83)}
+.econAlert{color:#ffd17e}
+#marketPanel .econChart{display:block;width:100%;height:96px}
+@media(max-width:480px){#marketPanel button{font-size:11px}#rail button{height:44px}}
+@media(max-height:700px){#rail{gap:2px}#rail button{height:36px}#rail span{display:none}}

@@ -1,6 +1,6 @@
 import {distance} from './roads.js'
 export const vehicleNames=['Chưa có xe','Xe máy','Ô tô']
-const rent=h=>14+h.site.level*7+(h.zone===3?12:0)
+const rent=h=>h.property?.rent??(14+h.site.level*7+(h.zone===3?12:0))
 export function households(m){
  const families=new Map(),registry=m.familyBook
  const elapsed=registry.day<m.day
@@ -44,7 +44,7 @@ export function households(m){
    }
   }
   if(!f.members.some(p=>p.trip||p.patient)&&(due>0||first.work&&distance(first.work.point,f.home.point)>950&&(id+m.day)%43===0)){
-   const rank=h=>rent(h)*12+(first.work?distance(h.point,first.work.point):0)
+   const rank=h=>rent(h)*12-(h.property?.score||0)*2+(first.work?distance(h.point,first.work.point):0)
    let best=f.home
    for(let j=0;j<12;j++){
     const h=m.homes[(id+31*j)%m.homes.length]
