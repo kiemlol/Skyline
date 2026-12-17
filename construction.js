@@ -1,3 +1,4 @@
+import {junctionKits} from './interchange.js'
 import {newServices,seedServices} from './civic-data.js'
 import {civicPanel} from './civic-panel.js'
 import {transport} from './transport.js'
@@ -17,6 +18,7 @@ const money=n=>n>=1000?fmt(n/1000)+' tỷ ₫':fmt(n)+' tr ₫'
 const metres=n=>n>=1000?fmt(n/1000)+' km':Math.round(n)+' m'
 const rates=[0,1,2,4]
 const modes={
+ interchange:['Chọn đầu trục cao tốc','Chọn cuối trục cao tốc'],
  cubic:['Chọn điểm đầu','Chọn tay nắm thứ nhất','Chọn tay nắm thứ hai','Chọn điểm cuối'],
  stroke:['Kéo để vẽ tuyến đường','Thả để xem trước'],
  parallel:['Chọn điểm đầu cặp đường','Chọn điểm cuối'],
@@ -218,7 +220,15 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
   $('gapLabel').value=gap.value+' m'
  }
  function choose(i){kind=i;resetOptions();activate()}
- $('roadSet').onchange=e=>{choose(groups[e.target.selectedIndex][0]);$('kinds').scrollLeft=0}
+ $('kit').innerHTML=Object.entries(junctionKits).map(([key,k])=>'<option value="'+key+'">'+k.name+' · '+k.min+' m+</option>').join('')
+ $('kit').onchange=$('ramp').onchange=clear
+ $('kitOpen').onclick=()=>{
+  tool=tool==='interchange'?'straight':'interchange'
+  $('roadSet').selectedIndex=3
+  $('roadConfig').hidden=true;$('roadOptions').setAttribute('aria-expanded','false')
+  choose(types[kind].highway?kind:10)
+ }
+ $('roadSet').onchange=e=>{if(tool==='interchange')tool='straight';choose(groups[e.target.selectedIndex][0]);$('kinds').scrollLeft=0}
  $('roadOptions').onclick=e=>{
   const box=$('roadConfig')
   box.hidden=!box.hidden;e.currentTarget.setAttribute('aria-expanded',!box.hidden)
@@ -259,12 +269,16 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
   $('confirmRoad').textContent=({move:'Dời',split:'Chia',merge:'Gộp'})[tool]??(tool==='delete'?'Phá':tool==='upgrade'?'Đổi':'Xây')
   $('confirmRoad').classList.toggle('danger',tool==='delete')
   $('discard').hidden=true
-  $('roadHelp').textContent=modes[tool][0]+(['junction','split','merge','move'].includes(tool)?'':' · '+(tool==='delete'?'Chỉ xóa giữa hai nút':fmt(types[kind].cost)+' tr ₫/m'))
+  $('roadHelp').textContent=tool==='interchange'?'Chọn hai đầu trục chính · Tối thiểu '+junctionKits[$('kit').value].min+' m':modes[tool][0]+(['junction','split','merge','move'].includes(tool)?'':' · '+(tool==='delete'?'Chỉ xóa giữa hai nút':fmt(types[kind].cost)+' tr ₫/m'))
   sync()
  }
  function activate(){
-  if(tool==='blocks'&&grade.value!=='flat'){grade.value='flat';grade.onchange()}
-  grade.disabled=tool==='blocks'
+  const kit=tool==='interchange'
+  $('kitRow').hidden=!kit
+  $('kitOpen').setAttribute('aria-pressed',kit)
+  $('roadOptions').hidden=kit
+  if((tool==='blocks'||kit)&&grade.value!=='flat'){grade.value='flat';grade.onchange()}
+  grade.disabled=tool==='blocks'||kit
   $('parallelRow').hidden=tool!=='parallel'
   $('junctionRow').hidden=tool!=='junction'
   $('kinds').hidden=tool==='junction'
@@ -272,7 +286,7 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
   Array.from($('kinds').children).forEach((b,i)=>{
    b.classList.toggle('active',i===kind)
    const order=groups[$('roadSet').selectedIndex].indexOf(i)
-   b.hidden=order<0;b.style.order=order
+   b.hidden=order<0||kit&&!types[i].highway;b.style.order=order
    b.disabled=tool==='delete'
   })
   for(const b of $('modes').children)b.classList.toggle('active',tool===b.dataset.tool)
@@ -388,7 +402,7 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
   const points=stroke?[...stroke,p]:[...picked,p]
   const complete=!!stroke||points.length===modes[tool].length
   const auto=!changing&&['deck','tunnel','fill'].includes(grade.value)
-  const args={points,type:kind,mode:complete?tool:'straight',radius,style,
+  const args={points,type:kind,kit:$('kit').value,ramp:+$('ramp').value,mode:complete?tool:'straight',radius,style,
    spacing:+gap.value*($('flipRoad').checked?-1:1),structure:auto?grade.value:undefined,peak:auto?+height.value:0}
   let q=complete||points.length>=2?city.quote(args):null
   clearGhost()
@@ -433,7 +447,7 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
     scene.add(draft.root)
    }
    $('confirmRoad').disabled=false
-   $('roadHelp').textContent=(tool==='delete'?'Xác nhận phá đoạn đã chọn':types[kind].name+' · '+metres(q.len)+' · '+money(q.cost))+impact
+   $('roadHelp').textContent=(tool==='interchange'?junctionKits[$('kit').value].name+' · '+money(q.cost):tool==='delete'?'Xác nhận phá đoạn đã chọn':types[kind].name+' · '+metres(q.len)+' · '+money(q.cost))+impact
   }else $('roadHelp').textContent=(p.joining?p.snap+' · ':'')+modes[tool][points.length]
  }
  function down(e){

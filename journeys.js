@@ -1,3 +1,4 @@
+import {isCargo} from './traffic-rules.js'
 import {loadCargo,deliver,cargoName} from './logistics.js'
 import {goods,resetMarket,saveMarket,revenue,sale,workPayment} from './market.js'
 import {households,newBook} from './households.js'
@@ -21,6 +22,8 @@ const service={park:'Đỗ xe',pickup:'Lấy xe',leisure:'Giải trí',visit:'Đ
 const wait={park:1,pickup:1,leisure:18,visit:12,exit:1.5,collect:3,unload:5,aid:10,admit:30,discharge:3,rescue:21,patrol:18,study:90,load:4,drop:3,export:4,return:3,home:2,shop:5,bus:5,board:0,ride:0,work:30}
 export const minute=h=>String(Math.floor(h)%24).padStart(2,'0')+':'+String(Math.floor(h*60)%60).padStart(2,'0')
 export function status(v){
+ if(v?.restUntil>0)return 'Đang nghỉ tại trạm'
+ if(v?.held)return 'Chờ mở đường hợp lệ'
  if(!v)return 'Ở nhà'
  if(v.state==='blocked')return 'Chờ nối lại đường'
  if(v.state==='queue')return 'Chờ đường trống'
@@ -38,7 +41,7 @@ export function status(v){
 const mix=n=>{n=Math.imul(n^(n>>>16),0x7feb352d);n=Math.imul(n^(n>>>15),0x846ca68b);return (n^(n>>>16))>>>0}
 const same=(a,b)=>a?.id===b?.id
 const stats=()=>({trips:0,delivered:0,imports:0,exports:0,sold:0,shifts:0,home:0,stockouts:0,produced:0,rides:0,orders:0,regional:0,passengers:0,throughCargo:0})
-const savedFields=['groceries','good','legStart','crash','line','dir','bay','parked','diverted','change','special','base','patient','call','called','response','urgent','id','model','kind','plan','stage','state','pos','distance','speed','cruise','lane','targetLane','u','index','passed','wait','turn','brake','cargo','units','remaining','transfer','progress','pace','started','history','result','retry','alongRoad','boarded','crossing','shiftEnd','purchases','order','blockedAt','resume','legDistance','merchant','homeBound','departed','stopTime']
+const savedFields=['restAt','restUntil','groceries','good','legStart','crash','line','dir','bay','parked','diverted','change','special','base','patient','call','called','response','urgent','id','model','kind','plan','stage','state','pos','distance','speed','cruise','lane','targetLane','u','index','passed','wait','turn','brake','cargo','units','remaining','transfer','progress','pace','started','history','result','retry','alongRoad','boarded','crossing','shiftEnd','purchases','order','blockedAt','resume','legDistance','merchant','homeBound','departed','stopTime']
 const numeric=n=>Number.isFinite(n)&&n>=0
 export class Journeys{
  get hour(){return (this.city.calendar%1)*24}
@@ -63,7 +66,7 @@ export class Journeys{
   const journeys=[]
   for(const v of this.tracks.values()){
    if(v.state==='done')continue
-   const row={origin:v.origin.id,person:v.person?.id,joining:!!v.join}
+   const row={origin:v.origin.id,person:v.person?.id,joining:!!v.join,joinLane:v.join?.lane}
    for(const k of savedFields)if(v[k]!==undefined)row[k]=v[k]
    if(v.state==='drive'||v.state==='leaving')row.road=v.path.map(p=>[p.a.id,p.start,p.end])
    if(!['parking','leaving'].includes(row.state)&&row.resume!=='parking')delete row.transfer
@@ -91,8 +94,13 @@ export class Journeys{
      this.block(v,true);continue
     }
     v.path=path;this.enter(v,row.index)
-    for(const k of ['lane','targetLane','u','pos','wait','change'])v[k]=row[k]
-    if(row.joining&&v.next)v.join=connector(v.leg.a,v.lane,v.next.a,this.laneFor(path,v.index+1,v.model),dynamics(v).radius)
+    for(const k of ['restAt','restUntil','lane','targetLane','u','pos','wait','change'])v[k]=row[k]
+    if(row.joining&&v.next){
+     const lane=Number.isInteger(row.joinLane)&&row.joinLane>=0&&row.joinLane<=v.next.a.link.lanes?row.joinLane:this.laneFor(path,v.index+1,v.model)
+     v.join=connector(v.leg.a,v.lane,v.next.a,lane,dynamics(v).radius)
+     v.join.lane=lane
+    }
+    this.review(v)
     this.cars.push(v)
    }else if(v.state==='walk'){
     const path=this.places.has(origin.id)&&this.footpath(origin,dest,600)
@@ -301,7 +309,7 @@ export class Journeys{
   }
   const wide=v.width>2.12
   const bus=v.kind==='bus'||v.special==='school'
-  const path=this.map.route(origin,dest,wide,bus)||(moving&&this.map.route({...origin,direction:0},dest,wide,bus))
+  const path=this.map.route(origin,dest,wide,bus,isCargo(v))||(moving&&this.map.route({...origin,direction:0},dest,wide,bus,isCargo(v)))
   if(!path)return this.block(v,moving)
   const first=path[0],last=path.at(-1)
   // Use different road positions for the door and the merge. On short
@@ -311,12 +319,12 @@ export class Journeys{
   // Join next to the curb first if there is room to prepare for a later turn.
   const outer=first.a.link.lanes-1
   let lane=preferred
-  if(!moving&&!origin.external&&first.end-first.start>35+Math.abs(preferred-outer)*24)lane=outer
+  if(!first.a.masks&&!moving&&!origin.external&&first.end-first.start>35+Math.abs(preferred-outer)*24)lane=outer
   const run=first.end-first.start
   const lead=moving||origin.external?0:Math.min(Math.max(11,v.length*1.45),run*.68)
   const options=v.special&&!moving?[lead,lead*.72,Math.min(lead+7,run*.88),Math.min(lead+14,run*.91)]:[lead]
   let entry,u
-  const lanes=v.urgent?[lane,...Array.from({length:first.a.link.lanes},(_,i)=>i).filter(j=>j!==lane)]:[lane]
+  const lanes=v.urgent&&!first.a.masks?[lane,...Array.from({length:first.a.link.lanes},(_,i)=>i).filter(j=>j!==lane)]:[lane]
   search:for(const option of lanes)for(const d of options){
    lane=option
    u=first.start+d
@@ -331,10 +339,11 @@ export class Journeys{
    return
   }
   const from={...v.pos}
+  v.checkPlan=v.held=false
   v.path=path;this.enter(v,0);v.lane=v.targetLane=lane;v.u=u;v.pos=entry;v.passed=false;v.clearance=0
   v.state='leaving';v.alongRoad=false;v.departed=this.time
   if(!moving&&origin.external){
-   v.speed=first.a.link.kind.speed/3.6*v.cruise*.73;v.state='drive'
+   v.speed=first.a.link.speedLimit/3.6*Math.min(1,v.cruise*.73);v.state='drive'
    this.cars.push(v);return
   }
   if(!moving)from.yaw=place(first.a,first.start,lane).yaw

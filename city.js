@@ -1,3 +1,4 @@
+import {validTraffic,validTiming} from './traffic-rules.js'
 import {streetOptions} from './road-design.js'
 import {checkMarket} from './market.js'
 import {checkUrban} from './access.js'
@@ -42,6 +43,7 @@ function validateJourneys(m,bad){
   if(v.good!=null&&(!int(v.good)||v.good<0||v.good>=6)||v.legStart!=null&&!finite(v.legStart))bad()
   if(v.crash!=null&&!int(v.crash)||v.bay!=null&&!address(v.bay)||v.parked&&!point(v.parked)||
      v.line!=null&&!int(v.line)||v.dir!=null&&![1,-1].includes(v.dir))bad()
+  if(v.restAt!=null&&!finite(v.restAt)||v.restUntil!=null&&!finite(v.restUntil))bad()
   if(v.special!=null&&!['garbage','fire','ambulance','school','police'].includes(v.special))bad()
   if(v.kind==='civic'&&!v.special)bad()
   if(v.kind==='regional'&&(!int(v.units)||!['coach','haul','visitor','transit'].includes(v.merchant)))bad()
@@ -68,6 +70,8 @@ export function validate(data){
   !Number.isFinite(data.elapsed)||data.elapsed<0||![0,1,2,4].includes(data.rate)||!Array.isArray(data.roads)||data.roads.length>2000)bad()
  if(data.calendar!=null&&(!Number.isFinite(data.calendar)||data.calendar<0))bad()
  validateDistrict(data.district)
+ if(data.timings!=null&&(typeof data.timings!=='object'||Array.isArray(data.timings)||Object.keys(data.timings).length>4100||
+  Object.entries(data.timings).some(([id,t])=>! /^-?\d+\/-?\d+(\/-?\d+)?$/.test(id)||!validTiming(t))))bad()
  if(data.controls&&(typeof data.controls!=='object'||Object.keys(data.controls).length>4100||
    Object.entries(data.controls).some(([id,v])=>! /^-?\d+\/-?\d+(\/-?\d+)?$/.test(id)||!['circle','yield','signal','slip','turn'].includes(v))))bad()
  if(data.mobility&&(!Array.isArray(data.mobility.stock)||data.mobility.stock.length>530000||
@@ -79,6 +83,7 @@ export function validate(data){
  let budget=0
  for(const r of data.roads){
   if((r.one!==undefined&&![0,1,-1].includes(r.one))||!Number.isInteger(r.type)||!types[r.type]||!Array.isArray(r.path)||r.path.length<2||r.path.length>256)bad()
+  if(r.traffic!=null&&!validTraffic(r.traffic))bad()
   if(r.structure&&!['deck','fill','tunnel'].includes(r.structure))bad()
   if(r.style&&(typeof r.style!=='object'||Object.entries(r.style).some(([k,v])=>!streetOptions.includes(k)||typeof v!=='boolean')))bad()
   for(const [i,p] of r.path.entries()){
@@ -106,6 +111,8 @@ export class City{
    this.showcase=false
    this.calendar=data.calendar??data.elapsed
    this.controls={...data.controls}
+   this.timings={...data.timings}
+   this.planRevision=0
    this.mobility=data.mobility||null
    this.services=data.services?structuredClone(data.services):this.enableServices?newServices():null
    this.epoch=(this.epoch||0)+1
@@ -167,8 +174,15 @@ export class City{
   }
   const live=graph(q.next).nodes
   for(const id in afterControl)if(!live.has(id))delete afterControl[id]
+  const beforeTime=this.timings,afterTime={...beforeTime}
+  if(q.moved&&beforeTime[q.moved.from]){
+   if(q.moved.to)afterTime[q.moved.to]=beforeTime[q.moved.from]
+   delete afterTime[q.moved.from]
+  }
+  for(const id in afterTime)if(!live.has(id)||live.get(id).links.length<3)delete afterTime[id]
+  this.timings=afterTime
   this.controls=afterControl
-  this.history.push({before:this.roads,after:q.next,beforeControl,afterControl,paid,capital:q.cost,old:this.district.serialize()})
+  this.history.push({before:this.roads,after:q.next,beforeTime,afterTime,beforeControl,afterControl,paid,capital:q.cost,old:this.district.serialize()})
   if(this.history.length>40)this.history.shift()
   this.future.length=0
   this.cash-=paid
@@ -183,6 +197,27 @@ export class City{
   if(this.history.length>40)this.history.shift()
   this.future.length=0
   this.field.roadRevision=++this.rev
+  return true
+ }
+ // Editing policy does not invalidate the geometry or restart journeys.
+ trafficPlan(edge,traffic,node,timing){
+  const old=this.roads[edge]
+  if(!old||!validTraffic(traffic))return false
+  const roads=this.roads.slice(),timings={...this.timings}
+  const r=roads[edge]={...old}
+  if(Object.keys(traffic).length)r.traffic=structuredClone(traffic)
+  else delete r.traffic
+  if(timing!==undefined){
+   if(!this.network.nodes.get(node)?.links.includes(edge))return false
+   if(timing===null)delete timings[node]
+   else if(validTiming(timing))timings[node]={...timing}
+   else return false
+  }
+  if(JSON.stringify([r.traffic,timings])===JSON.stringify([old.traffic,this.timings]))return false
+  this.history.push({policy:true,before:this.roads,after:roads,beforeTime:this.timings,afterTime:timings,paid:0})
+  if(this.history.length>40)this.history.shift()
+  this.future.length=0
+  this.roads=roads;this.timings=timings;this.planRevision++;this.rev++
   return true
  }
  regulate(edge,node,rule){
@@ -217,6 +252,11 @@ export class City{
    s.ledger.capital+=(item.capital||0)*(redo?1:-1)
    refresh(this);b.push(a.pop());return true
   }
+  if(item.beforeTime)this.timings=redo?item.afterTime:item.beforeTime
+  if(item.policy){
+   this.roads=redo?item.after:item.before
+   this.planRevision++;this.rev++;b.push(a.pop());return true
+  }
   if(item.control||item.direction){
    this[item.control?'controls':'roads']=redo?item.after:item.before
    this.network=graph(this.roads);this.rev++;b.push(a.pop());return true
@@ -244,7 +284,7 @@ export class City{
   }
  }
  serialize(){
-  return {version:3,services:this.services,calendar:this.calendar,controls:this.controls,mobility:this.mobility,managed:this.managed,cash:this.cash,elapsed:this.elapsed,rate:this.rate,roads:this.roads,district:this.district.serialize(),land:JSON.parse(this.field.serialize())}
+  return {version:3,services:this.services,calendar:this.calendar,timings:this.timings,controls:this.controls,mobility:this.mobility,managed:this.managed,cash:this.cash,elapsed:this.elapsed,rate:this.rate,roads:this.roads,district:this.district.serialize(),land:JSON.parse(this.field.serialize())}
  }
 }
 const fallbackKey='danang3-workspace'

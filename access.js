@@ -91,7 +91,7 @@ export function accessNetwork(m){
   register(m,l,{...site,d,name:name+' '+site.id.slice(1),edge:l.id,bus:!cap,capacity:cap})
  }
  for(const l of m.map.links){
-  if(!l.type||l.kind.fast||l.kind.active||l.kind.bus||l.custom||l.style?.parking===false||l.len<42)continue
+  if(!l.type||l.kind.fast||l.kind.active||l.kind.bus||l.custom||l.style?.parking===false||l.policy?.noParking||l.len<42)continue
   const facilities=l.bays.slice()
   const wet=l.pts.filter(p=>p.wet)
   for(let d=17;d<l.len-13;d+=7){

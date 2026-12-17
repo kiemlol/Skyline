@@ -184,7 +184,7 @@ function tunnelMouth(buf,p,w){
   }
  }
 }
-function streets(alignment,network,field,cutaway){
+function streets(alignment,network,field,cutaway,fittings){
  const buf=batch()
  const {links,joins}=junctions(alignment,network)
  const safePier=links.some(l=>l.bridge>0)?supports(links):null
@@ -204,6 +204,8 @@ function streets(alignment,network,field,cutaway){
    if(Math.abs(x-lane)<=.151)return Math.sign(l)*(inner+x-lane)
    return Math.sign(l)*(x<lane?x*(inner-.15)/(lane-.15):inner+.15+(x-lane-.15)*(p.walk-.15)/(kind.walk-.15))
   }
+  const hasRamp=node=>network.nodes.get(node).links.some(i=>types[network.edges[i].type].role==='ramp')
+  const accel=kind.highway&&hasRamp(edge.from),decel=kind.highway&&hasRamp(edge.to)
   let lastPier=-32
   for(let j=1;j<pts.length;j++){
    const a=pts[j-1],b=pts[j],mid=(a.d+b.d)/2
@@ -225,6 +227,19 @@ function streets(alignment,network,field,cutaway){
     if(y>.16){
      if(a.crossing||j===1)buf.quad(offset(a,la),offset(a,la,y),offset(a,lateral(a,r),y),offset(a,lateral(a,r)),wall)
      if(b.crossing||j===pts.length-1)buf.quad(offset(b,lb),offset(b,lb,y),offset(b,lateral(b,r),y),offset(b,lateral(b,r)),wall)
+    }
+   }
+   if(kind.fast&&!buried){
+    const u=mid-pts[0].d,v=pts.at(-1).d-mid
+    for(const sign of [-1,1]){
+     if((accel&&u<110)||(decel&&v<110)){
+      const k=Math.min(1,Math.max(accel?(110-u)/28:0,decel?(110-v)/28:0))
+      band(fittings,a,b,sign*(w-kind.walk+.18),sign*(w-kind.walk+.18+k*(kind.walk-.55)),.155,'#495760')
+     }
+    }
+    if(kind.highway&&!edge.one&&u>2&&v>2&&kind.section.some(([l,r,y])=>l<0&&r>0&&y>.16)){
+     for(const x of [-.29,.29])fittings.quad(offset(a,x,.21),offset(a,x,.94),offset(b,x,.94),offset(b,x,.21),'#adb3a9')
+     band(fittings,a,b,-.29,.29,.94,'#e5e4d5')
     }
    }
    if(bridge){
@@ -265,11 +280,15 @@ function parcels(lots,field){
 }
 export function renderNetwork(samples,network,lots,field,alignment=alignRoads(samples,network)){
  const root=new T.Group()
- const tunnel=batch()
- const roads=streets(alignment,network,field,tunnel),plots=parcels(lots,field)
+ const tunnel=batch(),fittings=batch()
+ const roads=streets(alignment,network,field,tunnel,fittings),plots=parcels(lots,field)
  const underground=tunnel.mesh(.72,0,true)
  underground.name='Tuyến ngầm';underground.visible=false
  root.add(roads,plots)
+ const islands=fittings.mesh()
+ islands.name='Dải phân cách và làn phụ'
+ if(islands.geometry.attributes.position.count)root.add(islands)
+ else dispose(islands)
  if(underground.geometry.attributes.position.count)root.add(underground)
  else dispose(underground)
  return {root,plots,underground}

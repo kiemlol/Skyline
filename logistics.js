@@ -85,7 +85,7 @@ export function order(m,source,client,kind,good,second){
  const units=second?8:4
  const dest=kind==='export'?'export':'drop'
  const route=[source,client,...(second?[second]:[]),source]
- if(route.slice(1).some((a,i)=>!m.map.route(route[i],a,true)))return
+ if(route.slice(1).some((a,i)=>!m.map.route(route[i],a,true,false,true)))return
  const plan=route.map((a,i)=>({id:a.id,task:i===0?'load':i===route.length-1?'return':dest}))
  const v=m.create(source,plan,source.hub||client.hub||kind==='export'?50+m.seq%5:42+m.seq%8,null,'freight',
   {units,merchant:kind,good,order:m.seq+1})

@@ -1,3 +1,4 @@
+import {truckBan,isCargo,selectLane,turnBit,recordPass,report} from './traffic-rules.js'
 import {seedTrade,connectHubs,freight,produce} from './logistics.js'
 import {prepareMarket,demand} from './market.js'
 import {urbanDefaults,accessNetwork,reserveBays,parkingFor,transitPlan,sendBuses} from './access.js'
@@ -18,16 +19,56 @@ export const personName=id=>last[(id>>>6)%last.length]+' '+first[id%first.length
 const workZone=z=>[4,5,6,7,8].includes(z)
 const residential=z=>z<=3||z===8
 const shop=z=>[4,5,8].includes(z)
-const inLane=(v,a,lane)=>v.leg.a===a&&(Math.abs(v.lane-lane)<.8||v.targetLane===lane||v.change?.from===lane)
+const inLane=(v,a,lane)=>v.leg.a===a&&!(v.restAt!=null&&Math.abs(v.u-v.restAt)<16)&&(Math.abs(v.lane-lane)<.8||v.targetLane===lane||v.change?.from===lane)
 const gapAt=(v,others,a,lane,u,margin)=>!others.some(o=>o!==v&&inLane(o,a,lane)&&Math.abs(o.u-u)<(v.length+o.length)*.5+margin)
-const laneFor=(path,i,model)=>{
+const preferredLane=(path,i,model)=>{
  const {a}=path[i],next=path[i+1]?.a
  if(!next&&!a.link.kind.highway)return a.link.lanes-1
  const turn=next?turnAt(a,next):0
- if(turn<0)return 0
- if(turn>0||model<15)return a.link.lanes-1
- // Spread straight movements across the usable lanes, keeping heavy vehicles right.
- return model>=42?Math.max(0,a.link.lanes-1-model%2):model%a.link.lanes
+ if(a.link.kind.highway&&!a.masks){
+  // Take the outside lane before leaving. Keep it along a short weave,
+  // or after joining, until a real gap permits a lane change.
+  if(a.accel&&path[i-1]?.a.link.kind.role==='ramp')return a.link.lanes
+  if(next?.link.kind.role==='ramp'||
+   next?.link.kind.highway&&next.len<220&&path[i+2]?.a.link.kind.role==='ramp')return a.link.lanes-1
+ }
+ const preferred=turn<0?0:turn>0||model<15?a.link.lanes-1:
+  model>=42?Math.max(0,a.link.lanes-1-model%2):model%a.link.lanes
+ return next?selectLane(a,turn,preferred):preferred
+}
+// Plan backwards from the destination, so a short approach doesn't require
+// crossing multiple lanes just before a turn. The path belongs to one trip.
+function laneFor(path,i,model){
+ const rev=path[i].a.planRevision
+ if(path[i].planRevision!==rev||path[i].model!==model){
+  let downstream
+  for(let j=path.length-1;j>=i;j--){
+   const leg=path[j],a=leg.a,b=path[j+1]?.a
+   const preferred=preferredLane(path,j,model)
+   let choice=preferred
+   if(b&&turnAt(a,b)===0&&preferred<a.link.lanes&&downstream<b.link.lanes&&
+      (a.to.links.length===2||b.len<90||a.masks||b.masks)){
+    const offset=(downstream+.5)/b.link.lanes
+    let best=Infinity
+    for(let k=0;k<a.link.lanes;k++){
+     if(a.masks&&!(a.masks[k]&2))continue
+     const cost=Math.abs((k+.5)/a.link.lanes-offset)*a.link.lanes+
+      Math.abs(k-preferred)*.35+(a.laneLoad?.[k]||0)*.08
+     if(cost<best){best=cost;choice=k}
+    }
+   }
+   downstream=choice
+   leg.planned=choice;leg.model=model;leg.planRevision=rev
+  }
+ }
+ return path[i].planned
+}
+function receiving(v){
+ const a=v.leg.a,b=v.next.a
+ if(v.join?.lane!=null)return v.join.lane
+ if(a.to.links.length===2&&a.link.lanes===b.link.lanes&&a.link.half===b.link.half&&
+    a.link.one===b.link.one&&v.lane<a.link.lanes&&Number.isInteger(v.lane))return v.lane
+ return laneFor(v.path,v.index+1,v.model)
 }
 export class Mobility extends Journeys{
  constructor(city){
@@ -70,6 +111,16 @@ export class Mobility extends Journeys{
     this.gates.push({edge:l.id,d:(l.a.x<l.b.x)===west?12:l.len-12,side:1,gate:true,name:west?'Cửa ngõ Tây':'Cửa ngõ Đông',id:west?'west':'east'})
    }
   }
+  const hour=Math.floor(c.calendar*24)%24
+  const schedule=!changed&&hour!==this.trafficHour&&this.map.links.some(l=>l.local!==truckBan(l.policy,hour))
+  this.trafficHour=hour
+  if(!changed&&(schedule||this.planRevision!==c.planRevision)){
+   for(const a of this.map.arcs)a.previous=report(a,this.time)
+   this.map.configure()
+   this.accessKey=-1;this.lastPeriod=-1
+   for(const v of this.cars)this.review(v)
+  }
+  this.planRevision=c.planRevision
   const period=Math.floor(this.time/10)
   if(!changed&&this.revision===c.district.revision&&period===this.lastPeriod&&this.market.day===this.day)return
   this.lastPeriod=period;this.revision=c.district.revision
@@ -288,12 +339,35 @@ export class Mobility extends Journeys{
  }
  economy(){produce(this)}
  enter(v,index){
+  v.restAt=v.restUntil=null
   v.index=index;v.leg=v.path[index];v.u=v.leg.start
   v.lane=v.targetLane=laneFor(v.path,index,v.model)
   v.next=v.path[index+1]
   v.turning=v.next?turnAt(v.leg.a,v.next.a):0
   v.pos=place(v.leg.a,v.u,v.lane)
   v.join=null;v.change=null;v.intent=null;v.wait=0
+ }
+ // New rules do not teleport a car. Finish a committed junction movement,
+ // then change only the remaining steps of the itinerary.
+ review(v){
+  if(!v.next){v.held=v.checkPlan=false;return}
+  if(v.join||v.passed){v.checkPlan=true;return}
+  v.checkPlan=v.held=false
+  const a=v.leg.a,cargo=isCargo(v)
+  const invalid=v.path.slice(v.index+1).some(({a:b},j)=>
+   !this.map.allowed(v.path[v.index+j].a,b)||cargo&&b.link.local)
+  if(!invalid)return
+  const path=this.map.route({edge:a.link.id,d:a.sign>0?v.u:a.len-v.u,direction:a.sign,evacuate:true},v.dest,v.width>2.12,v.kind==='bus'||v.special==='school',cargo)
+  if(!path||path.length<2){
+   v.held=true
+   this.record(v,'Chờ mở đường hợp lệ')
+   return
+  }
+  const last=path.at(-1)
+  if(!v.dest.external)last.end-=Math.min(Math.max(12,v.length*1.55),(last.end-last.start)*.66)
+  v.path=v.path.slice(0,v.index+1).concat(path.slice(1))
+  v.next=path[1];v.turning=turnAt(a,v.next.a)
+  this.record(v,'Đổi đường theo quy định mới')
  }
  // A responder stopped at the line can choose another legal exit without
  // resetting its current arc, position or the kerb manoeuvre at the destination.
@@ -305,8 +379,9 @@ export class Mobility extends Journeys{
   for(const id of n.links){
    if(id===a.link.id||id===v.next.a.link.id)continue
    const link=this.map.links[id],b=link.arcs.find(o=>o.from===n)
-   if(!b)continue
-   const route=this.map.route({edge:id,d:b.sign>0?0:b.len,direction:b.sign},v.dest,v.width>2.12)
+   if(!b||link.collision||!this.map.allowed(a,b)||a.masks&&!(a.masks[Math.round(v.lane)]&turnBit(turnAt(a,b)))||
+      isCargo(v)&&link.local)continue
+   const route=this.map.route({edge:id,d:b.sign>0?0:b.len,direction:b.sign},v.dest,v.width>2.12,v.kind==='bus'||v.special==='school',isCargo(v))
    if(!route||route.some(p=>p.a.to===n&&p.end===p.a.len))continue
    const lane=laneFor(route,0,v.model)
    if(!gapAt(v,queues[b.id],b,lane,0,3))continue
@@ -315,7 +390,7 @@ export class Mobility extends Journeys{
   }
   if(!best)return false
   const last=best.at(-1)
-  last.end-=Math.min(Math.max(12,v.length*1.55),(last.end-last.start)*.66)
+  if(!v.dest.external)last.end-=Math.min(Math.max(12,v.length*1.55),(last.end-last.start)*.66)
   v.path=v.path.slice(0,v.index+1).concat(best)
   v.next=best[0];v.turning=turnAt(a,v.next.a);v.turn=v.turning
   v.wait=0;v.diverted=true
@@ -323,19 +398,24 @@ export class Mobility extends Journeys{
   return true
  }
  measure(){
+  for(const a of this.map.arcs){a.waiting=0;a.maxWait=0;a.laneLoad=Array(a.link.lanes).fill(0)}
   for(const l of this.map.links){l.waiting=0;l.blockedExit=false}
   const stats=this.map.links.map(()=>({n:0,speed:0,space:0}))
   for(const v of this.cars){
    const a=stats[v.leg.a.link.id]
+   if(v.speed<.55&&v.next&&!v.join){
+    if(v.targetLane<v.leg.a.link.lanes)v.leg.a.laneLoad[v.targetLane]++
+    v.leg.a.waiting++;v.leg.a.maxWait=Math.max(v.leg.a.maxWait,v.wait||0)
+   }
    if(v.speed<.55){v.leg.a.link.waiting++;if(v.wait>7&&v.next?.a.link.load>.67)v.leg.a.link.blockedExit=true}
    a.n++;a.space+=v.length+2;a.speed+=v.speed*3.6
   }
   let slow=0
   for(const l of this.map.links){
    const {n,speed,space}=stats[l.id]
-   l.count=n;l.mean=n?speed/n:l.kind.speed
+   l.count=n;l.mean=n?speed/n:l.speedLimit
    const pressure=space/Math.max(l.len*l.kind.lanes,12)
-   l.load=n?clamp(pressure*.92+.62*(1-l.mean/l.kind.speed)*Math.min(n/3,1),0,1):0
+   l.load=n?clamp(pressure*.92+.62*(1-l.mean/l.speedLimit)*Math.min(n/3,1),0,1):0
    if(l.load>.6)slow++
   }
   this.slow=slow;signals(this)
@@ -400,7 +480,7 @@ export class Mobility extends Journeys{
    busyMouths.add(n.index*queues.length+v.leg.a.link.id)
    if(v.next)busyMouths.add(n.index*queues.length+v.next.a.link.id)
    if(!traffic.has(n))traffic.set(n,[])
-   traffic.get(n).push({turning:v.turning,a:v.leg.a,clear:v.join&&v.progress>v.length+3,lane:v.next?laneFor(v.path,v.index+1,v.model):-1})
+   traffic.get(n).push({vehicle:v,turning:v.turning,a:v.leg.a,clear:v.join&&v.progress>v.length+3,lane:v.next?receiving(v):-1})
   }
   for(const v of this.cars){
    const queue=queues[v.leg.a.id]
@@ -437,7 +517,7 @@ export class Mobility extends Journeys{
   const candidates=[]
   const entrants=new Map()
   function merge(v){
-   const a=v.next.a,lane=laneFor(v.path,v.index+1,v.model)
+   const a=v.next.a,lane=v.join?.lane??receiving(v)
    const key=a.id*10+lane
    if(entrants.has(key)||!gapAt(v,queues[a.id],a,lane,0,1.15)){
     v.speed=0;v.brake=true;return
@@ -445,6 +525,8 @@ export class Mobility extends Journeys{
    entrants.set(key,v)
    v.rear=v.leg.a.to;v.clearance=v.length*.45/Math.max(v.speed,3)
    this.enter(v,v.index+1)
+   if(v.lane!==lane){v.lane=v.targetLane=lane;v.pos=place(a,v.u,lane)}
+   if(v.checkPlan)this.review(v)
   }
   for(const line of queues)for(let i=0;i<line.length;i++){
    const v=line[i]
@@ -466,14 +548,24 @@ export class Mobility extends Journeys{
     }
     continue
    }
+   if(v.next&&!v.held&&!v.passed&&!v.diverted&&left>48&&left<220&&
+      (v.next.a.link.collision||v.next.a.link.load>.91&&v.next.a.link.blockedExit)&&this.time>=(v.checkExit??0)){
+    v.checkExit=this.time+8
+    this.divert(v,queues)
+   }
    const next=v.next?.a,control=next&&n.links.length>=3
    const driver=dynamics(v)
-   let limit=l.kind.speed/3.6*v.cruise
+   let limit=l.speedLimit/3.6*v.cruise
+   if(!v.urgent&&l.speedLimit<l.kind.speed)limit=Math.min(limit,l.speedLimit/3.6)
    if(v.model>=42)limit*=.81
    if(v.urgent)limit*=1.2
    const behind=line.emergency&&!v.urgent&&line.find(o=>o.urgent&&o.u<v.u&&v.u-o.u<28&&inLane(o,a,v.lane))
-   if(behind&&l.lanes===1)limit=Math.max(limit,l.kind.speed/3.6)
-   if(next&&left<30&&(v.turning||n.rule==='circle'))limit=Math.min(limit,Math.max(3.2,5.4-driver.radius*.16)+left*.22)
+   if(behind&&l.lanes===1)limit=Math.max(limit,l.speedLimit/3.6)
+   if(next&&l.kind.highway&&next.link.kind.role==='ramp'){
+    const target=next.link.speedLimit/3.6
+    limit=Math.min(limit,Math.sqrt(target*target+4.8*Math.max(0,left-8)))
+   }
+   if(next&&!n.freeway&&left<30&&(v.turning||n.rule==='circle'))limit=Math.min(limit,Math.max(3.2,5.4-driver.radius*.16)+left*.22)
    const ahead=place(a,Math.min(v.u+8,a.len),v.lane)
    if(Math.cos(ahead.yaw-v.pos.yaw)<.95)limit=Math.min(limit,5)
    let gap=Infinity,leader=null
@@ -482,7 +574,7 @@ export class Mobility extends Journeys{
     const o=line[j]
     if(o.queueStart-v.u-(line.longest+v.length)/2>=gap)break
     if(o.u<=v.u||!inLane(o,a,v.targetLane)&&!inLane(o,a,v.lane))continue
-    const room=o.u-v.u-(o.length+v.length)/2
+    const room=o.u-v.u-(o.length+v.length)/2+(n.rule==='merge'&&o.join?o.progress:0)
     if(room<gap){leader=o;gap=room}
    }
    // Open a gap for the station driveway. Vehicles already alongside clear it first.
@@ -490,12 +582,50 @@ export class Mobility extends Journeys{
     const q=unit.waitEntry,room=q.u-v.u-(unit.length+v.length)*.5
     if(room>1.6&&inLane(v,a,q.lane))gap=Math.min(gap,room-.7)
    }
-   const desired=laneFor(v.path,v.index,v.model)
-   if(l.lanes>1&&v.lane===v.targetLane){
+   let desired=laneFor(v.path,v.index,v.model)
+   const outer=l.lanes-1
+   const leaving=a.decel&&next?.link.kind.role==='ramp'&&left<Math.min(110,a.len*.85)&&!a.masks
+   if(desired>outer&&v.u>Math.min(24,a.len*.18))desired=outer
+   if(leaving)desired=l.lanes
+   if(v.model<15&&l.lanes>1&&!a.masks&&!v.turning&&left>45&&!l.kind.fast){
+    // Bikes favour the kerb; keep a full vehicle gap when overtaking.
+    desired=outer
+   }
+   if(l.policy.toll&&!v.urgent){
+    const toll=l.len*(l.policy.rest?(a.sign>0?.27:.73):.5)
+    if(Math.abs(toll-v.u)<45)limit=Math.min(limit,Math.sqrt(20+4*Math.max(0,Math.abs(toll-v.u)-7)))
+   }
+   const stopPoint=l.len*(l.policy.toll?(a.sign>0?.7:.3):.5)
+   if(l.policy.rest&&!v.urgent&&v.leg.end>stopPoint+40&&v.leg.start<stopPoint-40){
+    const before=stopPoint-v.u
+    if(before>44&&before<90&&v.restAt==null&&v.id%3===0&&
+      !line.some(o=>o!==v&&o.restAt!=null&&o.u<stopPoint+44)){
+     v.restAt=stopPoint
+    }
+    if(v.restAt!=null){
+     if(before>35)desired=outer
+     else if(before>0&&v.lane!==outer&&!v.restUntil)v.restAt=null
+     if(v.restAt!=null&&before<=45&&before>=-.01&&v.restUntil!==-1){
+      limit=Math.min(limit,Math.sqrt(4*Math.max(0,before)))
+      if(before<.04){
+       if(!v.restUntil){v.restUntil=this.time+7;this.record(v,'Dừng nghỉ trên cao tốc')}
+       if(this.time>=v.restUntil&&gapAt(v,line,a,outer,v.u,12)){limit=3;v.restUntil=-1}
+      }
+     }
+    }
+   }else v.restAt=null
+   // A reservation follows the front car of a queue. Never let a car
+   // behind it lock the same receiving lane while both are stationary.
+   if(n.rule==='merge'&&v.passed&&leader&&!leader.join&&!leader.passed&&v.speed<.5)v.passed=false
+   if((l.lanes>1||a.accel||leaving)&&v.lane===v.targetLane&&!v.passed){
     let choice=v.targetLane
-    if(behind&&left>15){
-     for(const lane of [choice+1,choice-1])if(lane>=0&&lane<l.lanes&&gapAt(v,line,a,lane,v.u,5)){choice=lane;break}
-    }else if(left>39&&leader&&gap<14&&leader.speed<limit*.76){
+    if(behind&&left>28&&v.lane<=outer){
+     for(const j of [choice+1,choice-1])if(j>=0&&j<l.lanes&&gapAt(v,line,a,j,v.u,8)){choice=j;break}
+    }
+    else if(v.restAt!=null)choice=outer
+    else if(desired>outer||choice>outer)choice=desired
+    else if((a.masks||l.kind.highway&&next?.link.kind.role==='ramp'&&left<230)&&next)choice=desired
+    else if(left>39&&leader&&gap<14&&leader.speed<limit*.76){
      for(const side of [-1,1]){
       const j=choice+side
       if(j>=0&&j<l.lanes&&gapAt(v,line,a,j,v.u,12)){choice=j;break}
@@ -511,49 +641,95 @@ export class Mobility extends Journeys{
     }else v.intent=null
    }
    const laneDiff=v.targetLane-v.lane
-   v.turn=laneDiff?Math.sign(laneDiff):v.intent!=null?Math.sign(v.intent-v.lane):left<25?v.turning:0
+   v.turn=laneDiff?Math.sign(laneDiff):v.intent!=null?Math.sign(v.intent-v.lane):left<(l.kind.highway?110:25)?(n.freeway&&l.kind.role==='ramp'?-1:v.turning):0
 
    if(leader)limit=Math.min(limit,safeSpeed(gap,v.speed,leader.speed,driver))
    const stop=Math.min((v.leg.end-v.leg.start)*.62,3.8+v.length*.5)
    const red=control&&!(n.slip&&v.turning>0&&v.lane===l.lanes-1)&&lightState(n,l.id,this.time)!=='green'&&n.rule==='signal'
    const stopAt=left-stop
-   const gated=control&&!v.passed
-   if(gated&&stopAt<(v.turning?3:13)&&!leader){
+   const gated=(control||v.held)&&!v.passed
+   // On a late change of regulations a car may already be at the line.
+   // Take a permitted detour from its actual lane, never slide into a gap.
+   if(gated&&a.masks&&!v.change&&!v.held&&!(a.masks[v.lane]&turnBit(v.turning))&&stopAt<2){
+    if(this.divert(v,queues))continue
+    v.held=true
+    this.record(v,'Làn hiện tại không còn hướng đi hợp lệ')
+   }
+   if(gated&&stopAt<(n.rule==='merge'?Math.max(28,v.speed*2.1):v.turning?3:13)&&(!leader||n.rule==='merge'&&leader.join&&gap>14)){
     if(stopAt<.75)v.wait+=dt
-    if(!v.diverted&&v.wait>=(v.urgent?20:46)&&this.time>=(v.checkExit??0)&&
-       !gapAt(v,queues[next.id],next,laneFor(v.path,v.index+1,v.model),0,3)){
+    if(!v.held&&!v.diverted&&v.wait>=(next.link.collision?4:v.urgent?20:35)&&this.time>=(v.checkExit??0)&&
+       (next.link.collision||!gapAt(v,queues[next.id],next,receiving(v),0,3))){
      v.checkExit=this.time+6
      if(this.divert(v,queues))continue
     }
     const base=n.index*queues.length
-    if(!red&&!crossing.has(base+l.id)&&!crossing.has(base+next.link.id))candidates.push(v)
+    if(!v.held&&!red&&(!a.masks||a.masks[v.targetLane]&turnBit(v.turning))&&!crossing.has(base+l.id)&&!crossing.has(base+next.link.id))candidates.push(v)
    }
-   if(gated)limit=Math.min(limit,Math.sqrt(6*Math.max(0,stopAt)))
-   if(!next&&left<18)limit=Math.min(limit,Math.sqrt(5*left+17))
+   if(gated&&!(n.rule==='merge'&&stopAt>Math.max(24,v.speed*1.7)))limit=Math.min(limit,Math.sqrt(6*Math.max(0,stopAt)))
+   if(!next&&!v.dest?.external&&left<18)limit=Math.min(limit,Math.sqrt(5*left+17))
    v.brake=limit<v.speed-.32||limit<.5
    v.speed=Math.max(0,v.speed+clamp(limit-v.speed,-driver.brake*dt,driver.accel*dt))
-   const ds=Math.max(0,Math.min(left,v.speed*dt,gap-1.05,gated?stopAt:Infinity))
+   const ds=Math.max(0,Math.min(left,v.speed*dt,gap-1.05,v.restAt!=null&&v.restUntil!==-1?Math.max(0,v.restAt-v.u):Infinity,gated?stopAt:Infinity))
    v.speed=ds/dt;v.u+=ds;v.distance+=ds
+   if(l.policy.toll&&!v.urgent){
+    const toll=l.len*(l.policy.rest?(a.sign>0?.27:.73):.5)
+    if(v.u>=toll&&v.u-ds<toll){
+     const fee=isCargo(v)?.06:v.model<15?.005:.025
+     if(this.city.managed)this.city.cash+=fee
+     l.collected=(l.collected||0)+fee
+     this.record(v,'Qua trạm phí · '+Math.round(fee*1000)+' nghìn ₫')
+    }
+   }
    steer(v,ds)
+   if(v.restAt!=null){
+    const f=v.u-v.restAt
+    if(Math.abs(f)<36){
+     v.pos=place(a,v.u,v.lane)
+     const t=clamp((36-Math.abs(f))/31,0,1),k=t*t*(3-2*t)
+     const x=l.kind.walk+3+l.step/2
+     v.pos.x+=a.sign*v.pos.nx*x*k;v.pos.z+=a.sign*v.pos.nz*x*k
+     v.pos.yaw+=Math.atan(Math.sign(f)*x*6*t*(1-t)/31)
+     v.turn=f<0?1:-1
+    }else if(f>=36)v.restAt=null
+   }
    if(v.passed)occupied.add(n)
    if(v.u>=v.leg.end-.001){
     if(!next){this.arrive(v);continue}
-    const nextLane=laneFor(v.path,v.index+1,v.model)
+    const nextLane=receiving(v)
     if(!gapAt(v,queues[next.id],next,nextLane,0,1.6)){v.speed=0;v.brake=true;continue}
     v.join=connector(a,v.lane,next,nextLane,driver.radius)
-    v.passed=false;v.progress=0;v.speed=clamp(v.speed,3,v.turning?6:12)
+    v.join.lane=nextLane
+    v.passed=false;v.progress=0;v.speed=clamp(v.speed,3,n.rule==='merge'?Math.min(l.speedLimit,next.link.speedLimit)/3.6:v.turning?6:12)
     if(v.join.length<.05)merge.call(this,v)
     else occupied.add(n)
    }
   }
-  candidates.sort((a,b)=>Number(!!b.urgent)-Number(!!a.urgent)||b.wait-a.wait||a.id-b.id)
+  const priority=v=>v.urgent?1000:Math.min(120,v.wait)+(v.leg.a.link.policy.priority?9:0)+(v.leg.a.to.freeway&&v.leg.a.link.kind.highway?7:0)
+  candidates.sort((a,b)=>priority(b)-priority(a)||a.id-b.id)
   for(const v of candidates){
-   const n=v.leg.a.to,next=v.next.a,lane=laneFor(v.path,v.index+1,v.model)
+   const n=v.leg.a.to,next=v.next.a,lane=receiving(v)
    // Independent straight movements can share a green phase, never a receiving lane.
+   if(n.rule==='merge'&&v.leg.a.link.kind.role==='ramp'&&!v.urgent){
+    const approaching=n.links.flatMap(i=>this.map.links[i].arcs.filter(a=>a.to===n&&a.link.kind.highway))
+    if(approaching.some(a=>queues[a.id].some(o=>o.next?.a===next&&!o.join&&o.speed>1&&
+       (o.leg.end-o.u)/o.speed<(v.wait>12?1.4:3.5)&&o.targetLane===lane)))continue
+   }
+   // The two carriageways of a freeway do not cross. A joining vehicle
+   // reserves its receiving lane without blocking unrelated flows.
+   const independent=n.rule==='merge'&&traffic.has(n)&&traffic.get(n).every(other=>{
+    const car=other.vehicle
+    if(other.a===v.leg.a&&!car.join&&car.u<v.u)return true
+    if(car.next?.a!==next)return other.a!==v.leg.a||Math.abs(car.targetLane-v.targetLane)>=1||other.clear
+    if(lane!==other.lane)return other.a!==v.leg.a||Math.abs(car.targetLane-v.targetLane)>=1||other.clear
+    return other.a===v.leg.a&&car.join&&car.progress>(car.length+v.length)*.5+Math.max(v.speed*1.2,8)
+   })
    const opposing=n.rule==='signal'&&!v.turning&&traffic.has(n)&&traffic.get(n).every(other=>
      !other.turning&&(other.a===v.leg.a?lane!==other.lane||other.clear:
       Math.cos(v.leg.a.endYaw-other.a.endYaw)<-.985))
-   if(occupied.has(n)&&!opposing||entrants.has(next.id*10+lane)||!gapAt(v,queues[next.id],next,lane,0,Math.max(3,v.length*.5+1.5)))continue
+   // Do not commit until the whole vehicle can fit beyond the crossing.
+   if(queues[next.id].some(o=>o!==v&&inLane(o,next,lane)&&o.speed<1.2&&o.u<o.length*.5+v.length+3))continue
+   if(occupied.has(n)&&!opposing&&!independent||entrants.has(next.id*10+lane)||!gapAt(v,queues[next.id],next,lane,0,Math.max(3,v.length*.5+1.5)))continue
+   recordPass(v.leg.a,this.time,v.wait||0)
    v.passed=true;reserve(v)
   }
   this.cars=this.cars.filter(v=>v.state==='drive'||v.state==='leaving')

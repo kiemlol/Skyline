@@ -38,8 +38,8 @@ export function regional(m){
    m.create(from,[{id:shop.id,task:'visit'},{id:exit.id,task:'exit'}],15+serial%23,null,'regional',{merchant:'visitor',units:1+serial%4})
    continue
   }
-  if(!m.map.route(from,dest))continue
   const coach=k===1||k===7,truck=k===2||k===4||k===8
+  if(!m.map.route(from,dest,false,false,truck))continue
   const model=coach?55+serial%5:truck?42+serial%13:15+serial%24
   const units=coach?16+serial%21:truck?8+serial%13:1+serial%4
   m.create(from,[{id:dest.id,task:'exit'}],model,null,'regional',

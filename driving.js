@@ -10,12 +10,15 @@ export function safeSpeed(gap,speed,front,profile){
 }
 // Change only at a phase boundary, leaving a guaranteed crossing interval.
 export function signals(m){
- for(const n of m.map.nodes)if(n.rule==='signal'){
+ for(const n of m.map.nodes)if(n.rule==='signal'&&!n.fixed){
   const cycle=n.trunk?48:24,phase=Math.floor((m.time+n.delay)/cycle)
   if(n.phase===phase)continue
   n.phase=phase
   const q=[0,0]
-  for(const id of n.links)q[n.axes.get(id)||0]+=m.map.links[id].waiting||0
+  for(const id of n.links){
+   const link=m.map.links[id],a=link.arcs?.find(a=>a.to===n)
+   q[n.axes.get(id)||0]+=a?.waiting??(link.arcs?0:link.waiting||0)
+  }
   n.split=Math.round((n.trunk?22:11)+Math.max(-1,Math.min(1,(q[0]-q[1])/(q[0]+q[1]+3)))*(n.trunk?6:4))
  }
 }

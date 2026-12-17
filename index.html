@@ -153,7 +153,9 @@
  </section>
  <div id="tripChoices" hidden><button id="nextTrip">Chuyến khác</button><button id="findBlocked">Đang chờ</button><button id="tripBack">Tổng quan</button></div>
  <div id="flowLegend" hidden></div>
+ <section id="controlDesk" hidden></section>
  <div id="flowActions">
+ <button id="deskOpen">Làn &amp; đèn</button>
  <button id="signalMode" data-reg="signal">Đèn</button>
  <button data-reg="yield">Nhường</button>
  <button data-reg="circle">Vòng xuyến</button>
@@ -175,6 +177,7 @@
 <div id="roadBar">
 <select id="roadSet" aria-label="Nhóm đường"><option>Đô thị</option><option>Một chiều</option><option>Vành đai</option><option>Cao tốc</option><option>Chuyên dụng</option></select>
 <select id="gradeMode" aria-label="Cao độ"><option value="flat">Mặt đất</option><option value="deck">Cầu vượt</option><option value="tunnel">Hầm</option><option value="fill">Đắp nền</option><option value="manual">Từng điểm</option></select>
+<button id="kitOpen" data-tool="interchange" aria-pressed="false">Liên thông</button>
 <button id="roadOptions" aria-expanded="false">Tùy chỉnh</button>
 </div>
 <div id="roadConfig" hidden>
@@ -189,6 +192,10 @@
 </div>
 <label id="heightRow" hidden><span>Cao độ</span><input id="heightRoad" type="range" min="-30" max="30" step="1" value="10"><output id="elevation"></output></label>
 <label id="parallelRow" hidden>Hai tim đường <input type="range" id="gapRoad" max="150" step="1"><output id="gapLabel"></output><input type="checkbox" id="flipRoad"> Đảo bên</label>
+<div id="kitRow" hidden>
+<select id="kit" aria-label="Mẫu nút giao cao tốc"></select>
+<select id="ramp" aria-label="Số làn nhánh"><option value="12">Nhánh 1 làn</option><option value="13">Nhánh 2 làn</option></select>
+</div>
 <div id="kinds"></div>
 <label id="junctionRow" hidden>Chọn kiểu nút <select id="junctionRule"><option value="signal">Đèn tín hiệu</option><option value="circle">Vòng xuyến</option><option value="slip">Rẽ phải liên tục</option><option value="yield">Nhường đường</option><option value="turn">Quay đầu</option><option value="auto">Tự động</option></select></label>
 <div id="modes">
@@ -274,6 +281,12 @@
 <p>Chọn Khu mẫu để tham quan hoặc xây đường trong thành phố của bạn. Mở Quy hoạch, chọn loại đất rồi chạm ô sát đường. Khu phố tô trọn ô phố khép kín hoặc một bên đường. Chọn Khung hay Cọ để kéo tô. Bật Xóa và dùng lại các công cụ này để bỏ quy hoạch.</p>
 <p>Nhà vườn, nhà phố, cửa hàng và đất hỗn hợp cần ít nhất một ô sát đường. Các loại khác cần từ 2 × 2 ô. Tô các ô liền nhau cùng màu từ vỉa hè vào trong để tạo lô lớn. Công trình tự xây khi thời gian chạy và có thể nâng cấp đến cấp 3. Đổi loại đất sẽ thay công trình trên phần đất bị ảnh hưởng.</p>
 <p>Chọn Chi tiết rồi chạm chân công trình để xem tiến độ. Kéo bản đồ ở chế độ Từng ô, Khu phố hoặc Chi tiết. Dùng hai ngón để thu phóng. Phím Q mở quy hoạch.</p></details>
+<details><summary>Cao tốc và điều hành giao thông</summary>
+<p>Mở Xây đường → Liên thông. Chọn 1 trong 7 mẫu, số làn trục chính và số làn nhánh. Chạm hai đầu trục trên vùng đất tương đối bằng phẳng. Kích thước tối thiểu hiển thị trong tên mẫu. Bấm Xây để đặt cả nút hoặc Hủy để chọn lại.</p>
+<p>Muốn tự nối nhánh, mở nhóm Cao tốc, chọn Nhánh 1 hoặc Nhánh 2, dùng Cong hay Cong kép theo chiều chạy và đặt cao độ Từng điểm. Mỗi nhánh là đường một chiều. Nối xuôi chiều dòng xe ở mép phải cao tốc.</p>
+<p>Mở Nhịp sống → Điều tiết → Làn &amp; đèn. Chạm gần đầu đoạn xe đi vào nút. Màu xanh đánh dấu hướng đang chọn, màu vàng là hướng đi tiếp. Chọn Đảo hướng để đổi đầu hoặc Nhánh khác để đi quanh nút.</p>
+<p>Phân làn cho phép bật, tắt các hướng rẽ theo làn. Quay đầu mặc định bị cấm. Để mở, dùng Quay đầu trong Điều tiết, rồi cấm riêng từng nhánh nếu cần. Trong Pha đèn, nhập số giây cho hai nhóm hướng A và B. Đỏ tự tính từ pha còn lại và thời gian cùng đỏ. Mặc định bật lại chu kỳ thích nghi.</p>
+<p>Đoạn đường cho phép đặt tốc độ, đường ưu tiên, đóng hoặc mở đường, cấm xe tải theo giờ và cấm đỗ xe. Chọn đoạn cao tốc đủ dài để bật trạm phí hoặc trạm nghỉ. Mục Theo dõi đưa bạn tới hàng chờ dài nhất hoặc nơi xảy ra tai nạn. Nhấn Áp dụng trước khi chuyển mục.</p></details>
 <details><summary>Giao thông</summary>
 <p>Chọn Xây đường hoặc nhấn B, chọn loại đường và cách vẽ. Bấm điểm đầu, điểm cuối rồi nhấn Xây hoặc Enter. Kéo để di chuyển bản đồ. Bấm Esc để hủy bản vẽ. Phím Ctrl Z và Ctrl Y hoàn tác và làm lại trong công cụ đang mở.</p>
 <p>Đường cong dùng ba điểm gồm đầu, điểm điều khiển và cuối. Bàn cờ dùng hai điểm xác định cạnh, điểm thứ ba định chiều sâu. Vẽ từ bờ sang bờ để tạo cầu. Đầu cầu phải có đủ đất cho đường dẫn.</p>

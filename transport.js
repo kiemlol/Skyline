@@ -1,3 +1,4 @@
+import {regulationPanel} from './regulation-panel.js'
 import {marketPanel} from './market-panel.js'
 import {tradeView} from './trade-view.js'
 import {cargoName} from './logistics.js'
@@ -57,7 +58,10 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
  const drawTrade=tradeView(root)
  const market=marketPanel(sim,{fly,save,notify,track(v){setMode('cargo');inspect(v);follow=true}})
  const life=lifePanel(sim,{fly,notify,save,personName,track(v){setMode(v.person?'people':'cars');inspect(v);follow=true}})
+ const desk=regulationPanel(sim,{fly,notify,save,undo,back:()=>setMode('rules'),dirty(){lastDraw='';uiKey=''}})
+ $('deskOpen').onclick=()=>{clear();desk.open()}
  function setMode(name){
+  desk.close()
   life.reset(name)
   market.reset(name==='market')
   $('flowTabs').hidden=$('lifeTabs').hidden=name==='market'
@@ -72,6 +76,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   updateUI()
  }
  function open(v){
+  desk.close()
   if(v){
    closeOthers()
    document.querySelector('#layers button').click()
@@ -185,6 +190,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   if(k===uiKey)return
   uiKey=k
   $('cityHour').textContent=clock(m.hour)
+  if(desk.active)return desk.update()
   $('rush').textContent=!city.rate?'Tạm dừng':trafficPeriod(m.hour)
   $('regUndo').disabled=!city.history.length
   const numbers=(...list)=>list.map(([name,x])=>'<div><b>'+fmt(x)+'</b><small>'+name+'</small></div>').join('')
@@ -284,6 +290,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   if(!active||!sim.map.links.length)return
   const h=hit(e);if(!h)return
   const p={x:h.x*1000,z:h.z*1000}
+  if(desk.active)return desk.handle(p)
   if(market.handle(p)||life.handle(p))return
   if(mode==='rules'){
    if(reg==='one'){

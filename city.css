@@ -340,3 +340,41 @@ body.flowing #notice{bottom:calc(var(--pad) + 305px)}
  #roadBar #roadOptions{flex:.78}
 }
 body.building #notice{top:23%;bottom:auto;width:max-content;max-width:92vw;text-align:center}
+
+#roads #kitOpen,#kitRow select{height:32px;border-radius:9px;border:1px solid #83ead266;padding:0 4px;color:var(--mint);font-size:12px}
+#roads #kitOpen[aria-pressed=true]{background:var(--mint);color:#103235}
+#kitRow{display:flex;gap:5px;margin:5px 0}
+#kitRow select{flex:auto;min-width:0}
+@media(max-width:520px){
+ #roadBar #kitOpen,#roadBar #roadOptions,#roadBar select{padding:0 2px;font-size:10.5px}
+ #roadBar #roadSet{flex:1.18}
+ #roadBar #gradeMode{flex:1.1}
+}
+#flowPanel.directing>:not(#controlDesk,#flowHeading){display:none!important}
+#flowPanel.directing{max-height:57dvh}
+#flowPanel #deskOpen,#flowPanel #deskBack{background:#174b49;color:var(--mint)}
+#controlDesk{font-size:12px;line-height:1.4;color:#e4f2f2}
+#controlDesk :is(header,nav,#deskStats,#deskFoot,.roadLine,label,#phaseBar){display:flex;align-items:center;gap:5px}
+#controlDesk :is(header,#deskStats,#deskFoot,.roadLine){margin:7px 0;justify-content:space-between}
+#controlDesk button,#controlDesk select,#controlDesk input[type=number]{background:#ffffff0e;color:inherit;border-radius:8px;min-height:32px;height:auto;font-size:12px;padding:4px 7px;min-width:0}
+#controlDesk :is(input,select){accent-color:var(--mint);color-scheme:dark;border:1px solid #d2f6f43d}
+#controlDesk :is(input[type=number],select){width:61px;text-align:center}
+#controlDesk select option{background:#192f32}
+#controlDesk nav button,#deskFoot button{flex:1;white-space:nowrap;padding-inline:3px}
+#controlDesk p,#lastPlan{margin:7px 0}
+#controlDesk small{font-size:11px;color:#bfd5d6}
+#controlDesk #deskApply{background:var(--mint);color:#113435;font-weight:600}
+#deskStats{padding:6px 9px;border-radius:8px;background:#061a219c;font-variant-numeric:tabular-nums}
+#deskStats b,#phaseGrid output{color:var(--mint)}
+#deskStats .red{color:#ff9b88}
+#deskStats .amber{color:#ffd071}
+#laneMatrix>div,#phaseGrid,#edgeRules{display:grid;grid-template-columns:repeat(4,1fr);align-items:center;gap:4px;text-align:center;margin-bottom:4px}
+#edgeRules{grid-template-columns:1fr 1fr;text-align:left}
+#edgeRules label{min-height:27px}
+#phaseGrid input{justify-self:center}
+#phaseBar{height:7px;gap:1px!important;overflow:hidden;border-radius:8px;margin:7px 0}
+#phaseBar i{height:100%;background:#4cdbac}
+#phaseBar i:nth-child(3n+2){background:#ffc056}
+#phaseBar i:nth-child(3n){background:#ec695f}
+#controlDesk #crashSpot{margin-left:6px}
+@media(max-width:420px){#controlDesk,#controlDesk button{font-size:11px}#controlDesk button{padding:4px}#controlDesk header b{max-width:40%}}

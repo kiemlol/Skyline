@@ -1,3 +1,4 @@
+import {interchange} from './interchange.js'
 import {types,sectionFor,normalizeStyle,smoothStroke,parallel,minCurve,engineered,gradePath,level,ground} from './road-design.js'
 export {types}
 export const distance=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z)
@@ -109,6 +110,15 @@ export function drawPaths(mode,points,type){
  return [[a,b]]
 }
 // Split polylines by distance along each curve. Junctions become shared endpoints.
+function segment(road,path){
+ const r={...road,path}
+ if(road.traffic){
+  r.traffic={...road.traffic}
+  if(key(path[0])!==key(road.path[0])){delete r.traffic.start;delete r.traffic.noUStart;delete r.traffic.rest;delete r.traffic.toll}
+  if(key(path.at(-1))!==key(road.path.at(-1))){delete r.traffic.end;delete r.traffic.noUEnd}
+ }
+ return r
+}
 function splitRoads(existing,incoming,field){
  const roads=existing.concat(incoming)
  const elevated=roads.map(engineered)
@@ -197,7 +207,7 @@ function splitRoads(existing,incoming,field){
    if(end.s-start.s<.01)continue
    if(end.s-start.s<minLength(roads[i].type))throw Error('Hai nút quá gần nhau')
    const path=[start.p,...vertices.filter(p=>p.s>start.s+.01&&p.s<end.s-.01).map(p=>p.p),end.p]
-   const r={...roads[i],path}
+   const r=segment(roads[i],path)
    if(i>=existing.length)added.push(r)
    next.push(r)
    start=end
@@ -328,13 +338,18 @@ function validatePath(path,type){
   }
  }
 }
-export function plan(roads,field,{mode,type,points,radius=15,style,spacing,structure,peak=0}){
+export function plan(roads,field,{mode,type,points,radius=15,style,spacing,structure,peak=0,kit,ramp}){
  const kind=types[type]
  let moved
 
  let next,added=[],removed,paths=[]
  try{
-  if(mode==='move'||mode==='merge'){
+  if(mode==='interchange'){
+   const incoming=interchange(field,points,type,kit,ramp)
+   paths=incoming.map(road=>road.path)
+   for(const r of incoming)validatePath(r.path,r.type)
+   ;({next,added}=splitRoads(roads,incoming,field))
+  }else if(mode==='move'||mode==='merge'){
    const n=closestNode(roads,points[0],Math.max(14,radius))
    if(!n)throw Error('Chọn một nút đường')
    const rest=roads.filter((_,i)=>!n.links.includes(i))
@@ -351,6 +366,16 @@ export function plan(roads,field,{mode,type,points,radius=15,style,spacing,struc
     validatePath(path,a.type)
     if(minCurve(path)<types[a.type].width||Math.abs(Math.atan2(cross(delta(left.at(-2),n),delta(n,right[1])),(n.x-left.at(-2).x)*(right[1].x-n.x)+(n.z-left.at(-2).z)*(right[1].z-n.z)))>.32)throw Error('Giữ nút để bo góc cua này')
     added=[{...a,path,...dir(a)?{one:dir(a)*first}:{}}]
+    if(a.traffic||b.traffic){
+     if(['limit','local','hours','closed','noParking','priority','toll','rest'].some(k=>JSON.stringify(a.traffic?.[k])!==JSON.stringify(b.traffic?.[k])))throw Error('Đặt cùng quy định giao thông trước khi gộp')
+     const traffic=added[0].traffic={...a.traffic}
+     delete traffic.start;delete traffic.end;delete traffic.noUEnd;delete traffic.noUStart
+     if(a.traffic?.[first>0?'noUStart':'noUEnd'])traffic.noUStart=true
+     if(b.traffic?.[last>0?'noUEnd':'noUStart'])traffic.noUEnd=true
+     const start=a.traffic?.[first>0?'start':'end'],end=b.traffic?.[last>0?'end':'start']
+     if(start)traffic.start=start
+     if(end)traffic.end=end
+    }
     next=rest.concat(added);paths=[path];moved={from:n.id}
    }else{
     const to=round({...points[1],h:n.h})
@@ -381,13 +406,21 @@ export function plan(roads,field,{mode,type,points,radius=15,style,spacing,struc
     if(distance(p[0],mid)<minLength(removed.type)||distance(p.at(-1),mid)<minLength(removed.type))throw Error('Điểm chia quá gần đầu đường')
     if(distance(left.at(-1),mid)>.01)left.push(mid)
     if(distance(right[0],mid)>.01)right.unshift(mid)
-    added=[{...removed,path:left},{...removed,path:right}];paths=[left,right]
+    added=[segment(removed,left),segment(removed,right)];paths=[left,right]
     next.splice(q.index,1,...added)
    }else{
     const options=normalizeStyle(type,style??removed.style)
     if(removed.type===type&&JSON.stringify(options)===JSON.stringify(removed.style))throw Error('Đường đã có mặt cắt này')
     const update={...removed,type,style:options}
-    if(type!==removed.type)delete update.one
+    if(type!==removed.type){
+     delete update.one
+     if(update.traffic){
+      update.traffic={...update.traffic}
+      delete update.traffic.start;delete update.traffic.end
+      if(!types[type].highway){delete update.traffic.rest;delete update.traffic.toll}
+      if(types[type].active||types[type].bus)delete update.traffic
+     }
+    }
     added=[update];next[q.index]=update
    }
   }else{

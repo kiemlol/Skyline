@@ -1,6 +1,41 @@
-# Đà Nẵng • Giai đoạn 8A
+# Đà Nẵng • Giai đoạn 8B
 
 Bản đồ địa hình 3D, cải tạo đất và xây dựng mạng đường. Không có đường hoặc nhà dựng sẵn khi bắt đầu thành phố mới. Tệp Song-Han.json cung cấp một ví dụ độc lập.
+
+[Kế hoạch 12 hạng mục của giai đoạn 8](ROADMAP.md)
+
+## Bản 17 • Giai đoạn 8B • Cao tốc và điều hành giao thông
+
+### 8.5 • Cao tốc và nút giao liên thông
+
+Chọn **Xây đường → Liên thông**, chọn mặt cắt và mẫu, chạm hai đầu trục chính rồi xem trước chi phí. Chọn vùng đất liền tương đối bằng phẳng, kéo dài trục nếu không đủ chỗ cho dốc lên cầu. Các mẫu là mạng đường có thể chỉnh sửa từng đoạn. Chọn **Cao tốc → Nhánh 1 / Nhánh 2** cùng công cụ vẽ cong và cao độ từng điểm để tự dựng nhánh một chiều. Mở nhóm đường khác hoặc chọn lại Liên thông để thoát công cụ mẫu.
+
+| Mẫu | Số hướng | Chiều dài trục tối thiểu |
+| --- | --- | --- |
+| Kim cương (Diamond) | 4 | 680 m |
+| Kèn trumpet (Trumpet) | 3 | 990 m |
+| Hoa thị (Cloverleaf) | 4 | 990 m |
+| Bán hoa thị (Partial Cloverleaf) | 4 | 1.080 m |
+| Bốn tầng (Stack) | 4 | 2.230 m |
+| Tuabin (Turbine) | 4 | 2.230 m |
+| Chữ T nhiều tầng (Directional T) | 3 | 2.230 m |
+
+Mặt đường có hộ lan và biển chỉ dẫn tại lối ra. Trên đoạn đủ dài, xe có thể dùng làn phụ dài tới 110 m để tăng hoặc giảm tốc. Trong **Làn & đèn → Đoạn đường**, chọn trạm phí trên đoạn dài ít nhất 75 m, trạm nghỉ trên cao tốc mặt đất dài ít nhất 170 m hoặc cả hai từ 260 m. Trạm tự đặt theo chiều dài đoạn. Mô phỏng thu phí điện tử, cộng phí vào quỹ khi chơi có ngân sách. Một phần xe ghé trạm nghỉ nếu còn chỗ. Tránh đặt trạm sát nút hoặc công trình, trò chơi chưa kiểm tra toàn bộ diện tích bên đường. Dựng lại mô hình bằng `blender -b --python tools/motorway.py`.
+
+### 8.6 • AI phương tiện
+
+Xe tìm tuyến trên mạng đường có hướng, sau đó lập kế hoạch làn từ đích về đầu hành trình. Xe chọn làn theo hướng rẽ, chiều dài đoạn kế tiếp, loại xe và hàng chờ. Khi đổi làn, xe báo trước, kiểm tra khoảng trống hai phía, đặt chỗ và di chuyển theo quãng đường đã chạy. Xe nhánh nhường dòng chính. Xe chưa vào giao lộ chờ đủ khoảng trống phía sau nút. Xe có thể đổi lộ trình trước đoạn tai nạn hoặc đoạn bị ùn, giữ nguyên vị trí. Xe không còn đường ra sẽ chờ mở tuyến hợp lệ. Đây là mô phỏng động học, chưa có mô hình va chạm thân xe đầy đủ.
+
+### 8.7 • Điều hành giao thông
+
+Trong **Nhịp sống → Điều tiết → Làn & đèn**, chạm gần đầu đoạn xe chạy tới. Đảo hướng để chuyển sang đầu kia. Chọn Nhánh khác để chuyển hướng tiếp cận cùng nút. Nhấn Áp dụng trước khi chuyển thẻ.
+
+- **Phân làn** điều khiển trái, thẳng và phải trên mỗi làn theo chiều xe. Làn 1 nằm bên trái. Quay đầu mặc định bị cấm. Có thể cho phép ở Điều tiết rồi cấm riêng từng nhánh.
+- **Pha đèn** dùng hai nhóm A và B theo trục đường. Điều chỉnh xanh và vàng riêng từng pha, thời gian cùng đỏ và độ lệch chu kỳ. Đỏ từng pha bằng thời gian pha đối diện cộng khoảng cùng đỏ. Dùng Mặc định để khôi phục tự thích nghi. Xe ứng cứu vẫn có cửa sổ ưu tiên.
+- **Đoạn đường** đặt ưu tiên, tốc độ, tạm đóng đường, giờ cấm xe tải kể cả khung qua đêm, cấm đỗ ven đường và trạm trên cao tốc. Chọn cùng giờ bắt đầu và kết thúc để cấm cả ngày. Xe đã vào đoạn có thể đi ra.
+- **Theo dõi** hiển thị hàng chờ và lượt qua vạch trong 60 giây gần nhất, đưa camera đến nút đông hoặc nơi có tai nạn. Dùng Đoạn đường để đóng và mở tuyến. Bộ đếm tức thời bắt đầu lại khi nạp bản lưu.
+
+Chạy `node tools/check-8b.mjs` để kiểm tra nút giao, lộ trình, góc quay, dịch chuyển ngang, trạm và quy định. Chạy `node tools/check-8b-ui.mjs` để mô phỏng thao tác cảm ứng ở 390 × 844. Cả hai thuộc `npm test`.
 
 ## Bản 16 • Giai đoạn 8A • Thiết kế mạng đường
 

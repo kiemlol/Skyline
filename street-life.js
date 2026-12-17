@@ -1,3 +1,5 @@
+import motorway from './motorway.json' with {type:'json'}
+import {turnBit} from './traffic-rules.js'
 import * as T from 'three'
 import {sample,place,lightState,turnAt,connector} from './lanes.js'
 export const colors=['#36dc89','#f4d357','#ff9637','#f14547','#a555e4']
@@ -44,6 +46,73 @@ export function streetLife(root){
  const street=(p,yaw,x,y,z,w,h,d,c,rot=0,fn=box)=>{
   const [u,v]=local(p,yaw,x,z);fn(u,p.y+y,v,w,h,d,c,yaw+rot)
  }
+ function prefab(p,yaw,name,sx=1){
+  for(const [x,y,z,w,h,d,color] of motorway[name])street(p,yaw,x*sx,y,z,w*sx,h,d,color)
+ }
+ function equipment(l,amp){
+  const {policy,half,len,kind}=l
+  const at=(a,d,x=0)=>{
+   const p=sample(l,a.sign>0?d:len-d,x*a.sign)
+   if(a.sign<0)p.yaw+=pi
+   p.y=(p.y+.21)*amp+.1
+   return p
+  }
+  // The outside guardrail is interrupted at the two rest-area driveways.
+  if(kind.fast)for(const sign of [-1,1]){
+   const edge=sign*(kind.width/2-.2)
+   const spacing=len/Math.ceil(len/6)
+   const center=len*(policy.toll?.7:.5)
+   for(let d=spacing;d<=len+.01;d+=spacing){
+    if(policy.rest&&Math.abs(d-spacing*.5-center)<40)continue
+    const p=sample(l,d-spacing,edge),q=sample(l,d,edge)
+    const dx=q.x-p.x,dz=q.z-p.z,dy=(q.y-p.y)*amp
+    const y=(p.y+q.y)*amp/2+.34*amp+.67
+    box((p.x+q.x)/2,y,(p.z+q.z)/2,.13,.35,Math.hypot(dx,dz,dy)+.07,'#a9b7b9',Math.atan2(dx,dz),-Math.atan2(dy,Math.hypot(dx,dz)))
+    post(p.x,(p.y+.34)*amp+.43,p.z,.12,.86,.12,iron)
+   }
+  }
+  for(const a of l.arcs){
+   if(policy.closed){
+    const p=at(a,Math.min(len*.25,7),l.one?0:half*.5)
+    const w=half*(l.one?1.9:.94)
+    for(let i=0;i<12;i++)street(p,p.yaw,(i-5.5)*w/12,.95,0,w/12,.41,.18,i%2?cream:'#ee503b')
+    for(const s of [-1,1])street(p,p.yaw,s*w*.36,.58,0,.16,1.12,.16,iron)
+   }
+   if(!kind.highway)continue
+   const edge=kind.width/2
+   if(a.decel){
+    const sign=at(a,Math.max(12,len-85),edge+2.7)
+    prefab(sign,sign.yaw,'exit')
+   }
+   if(a.accel||a.decel){
+    for(let j=0;j<len;j+=6){
+     if(!(a.accel&&j<106||a.decel&&j>len-106))continue
+     const p=at(a,j,half)
+     street(p,p.yaw,0,.2,0,.19,.07,3.2,cream)
+    }
+   }
+   if(policy.toll){
+    const d=len*(policy.rest?(a.sign>0?.27:.73):.5)
+    for(let j=0;j<l.lanes;j++){
+     const p=at(a,d,l.one?-half+(j+.5)*l.step:(j+.5)*l.step)
+     prefab(p,p.yaw,'toll',l.step/3.96)
+     const booth=at(a,d,(l.one?-half:0)+(j+1)*l.step)
+     prefab(booth,booth.yaw,'booth')
+    }
+   }
+   if(policy.rest){
+    const center=len*(policy.toll?(a.sign>0?.7:.3):.5)
+    const p=at(a,center,edge)
+    prefab(p,p.yaw,'rest')
+    for(let j=-36;j<36;j+=3){
+     const k=clamp01((36-Math.abs(j+1.5))/20)
+     const r=at(a,center+j+1.5,edge-1+2.6*k)
+     street(r,r.yaw,0,.145*amp,0,2.4+4*k,.084,3.2,'#505c64')
+    }
+   }
+  }
+ }
+ const clamp01=x=>Math.min(1,Math.max(0,x))
  function arrow(p,yaw,direction,fac=1){
   street(p,yaw,0,.046,-.48*fac,.2*fac,.024,2.65*fac,cream)
   if(direction)street(p,yaw,-direction*.48*fac,.05,.68*fac,1.12*fac,.024,.2*fac,cream)
@@ -163,7 +232,7 @@ export function streetLife(root){
   const {x,z,dist}=state,X=x*1000,Z=z*1000
   const radius=Math.max(135,dist*1500)
   const inRange=p=>Math.abs(p.x-X)<radius&&Math.abs(p.z-Z)<radius
-  const key=[Math.round(X/34),Math.round(Z/34),Math.ceil(dist*20),amp,detail,m.accessRev,m.revision,m.night].join(':')
+  const key=[Math.round(X/34),Math.round(Z/34),Math.ceil(dist*20),amp,detail,m.planRevision,m.accessRev,m.revision,m.night].join(':')
   if(prevMap!==m.map||last!==key){
    prevMap=m.map;last=key;visible=[];signals=[];heatKey=''
    const surface=(l,d,off,walk=true)=>{
@@ -174,8 +243,10 @@ export function streetLife(root){
     visible.push(l)
     if(dist>.54)continue
     if(l.custom&&l.tunnel>0)continue
+    equipment(l,amp)
     for(const a of l.arcs){
      const n=a.to
+     if(n.rule==='merge'&&l.kind.highway)continue
      if(n.links.length>=3&&l.type!==0){
       const p=surface(l,a.sign>0?l.len-3.55:3.55,a.sign*(l.half+.49))
       if(a.sign<0)p.yaw+=pi
@@ -191,7 +262,9 @@ export function streetLife(root){
        const turns=n.links.flatMap(i=>m.map.links[i].arcs.filter(b=>b.from===n&&b.link!==l).map(b=>turnAt(a,b)))
        let direction=l.lanes>1&&j===0?-1:l.lanes>1&&j===l.lanes-1?1:0
        if(!turns.includes(direction))direction=turns.includes(0)?0:turns[0]||0
-       arrow(q,q.yaw,direction,.88)
+       if(a.masks){
+        for(const dir of [-1,0,1])if(a.masks[j]&turnBit(dir))arrow(q,q.yaw,dir,.85)
+       }else arrow(q,q.yaw,direction,.88)
       }
      }
     }
@@ -322,7 +395,32 @@ export function streetLife(root){
   }
   const draft=m.routeDraft?.join(',')||''
   const keyRoute=draft+'|'+amp
-  if(draft){
+  if(m.focusArc){
+   const a=m.focusArc
+   for(let lane=0;lane<a.link.lanes;lane++){
+    const lit=m.focusLane==null||m.focusLane===lane
+    const color=lit?'#47f4ce':'#538793'
+    let prev=place(a,0,lane)
+    const step=Math.max(5,a.len/150)
+    for(let j=step;j<a.len+step;j+=step){
+     const p=place(a,Math.min(j,a.len),lane)
+     line(route,prev,p,.55*amp+.16,lit?1.22:.4,color,amp);prev=p
+    }
+    if(!lit)continue
+    for(const b of a.options){
+     if(!m.map.allowed(a,b)||a.masks&&!(a.masks[lane]&turnBit(turnAt(a,b))))continue
+     const path=connector(a,lane,b,Math.min(lane,b.link.lanes-1)).pts
+     for(let j=1;j<path.length;j++)line(route,path[j-1],path[j],.55*amp+.23,.44,gold,amp)
+    }
+    for(const s of [-1,1]){
+     const p=place(a,a.len*.72,lane)
+     const [x,z]=local(p,p.yaw,s*1.25,-3)
+     line(route,p,{x,z,y:p.y},.55*amp+.32,.68,cream,amp)
+    }
+   }
+   route.flush()
+   for(const obj of overlay.children)if(!obj.material.depthTest)obj.renderOrder=80
+  }else if(draft){
    if(keyRoute!==draftKey||draftMap!==m.map){
     draftKey=keyRoute;draftMap=m.map
     for(let i=1;i<m.routeDraft.length;i++){
