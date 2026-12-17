@@ -80,7 +80,7 @@ export function civicView(scene,m,state,cam,selectCall){
   }
   for(const l of m.map.links){
    if(!l.electricGrid||!near(sample(l,l.len/2),l.len/2+Math.max(1200,state.dist*1300)))continue
-   if(state.dist<1.4&&l.type!==4&&l.electricGrid.plants.length&&!l.electricGrid.off){
+   if(state.dist<1.4&&!l.kind.fast&&!l.custom&&!l.kind.active&&l.electricGrid.plants.length&&!l.electricGrid.off){
     let prev
     for(let i=6;i<l.len-1;i+=32){
      const p=sample(l,i,l.half+.48)

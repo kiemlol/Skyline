@@ -18,7 +18,7 @@ const $=id=>document.getElementById(id)
 const fmt=n=>n.toLocaleString('vi-VN')
 const clock=h=>[Math.floor(h),Math.floor(h*60)%60].map(x=>String(x).padStart(2,'0')).join(':')
 const distance=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z)
-const rules={turn:'Điểm quay đầu',signal:'Đèn tín hiệu',yield:'Nhường đường',circle:'Vòng xuyến',one:'Một chiều'}
+const rules={turn:'Điểm quay đầu',signal:'Đèn tín hiệu',slip:'Rẽ phải liên tục',yield:'Nhường đường',circle:'Vòng xuyến',one:'Một chiều'}
 export function transport({city,scene,cam,state,target,hit,notify,save,undo,closeOthers,demo}){
  const sim=new Mobility(city)
  const root=new T.Group();root.name='Nhịp sống';root.scale.setScalar(.001)
@@ -137,7 +137,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   if(cachedMap!==sim.map){
    cachedMap=sim.map;spans=new Map();highway=null
    for(const l of sim.map.links){
-    if(l.type===4&&(!highway||highway.len<l.len))highway=l
+    if(l.kind.highway&&(!highway||highway.len<l.len))highway=l
     let section
     for(const p of l.pts){
      if(!p.wet){section=null;continue}
@@ -156,7 +156,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   for(const v of sim.cars){
    const a=v.leg.a,d=a.sign===1?v.u:a.len-v.u
    if(spans.get(a.link)?.some(s=>d>=s.start&&d<=s.end))bridge.push(v)
-   if(a.link.type===4)motorway.push(v)
+   if(a.link.kind.highway)motorway.push(v)
    if(v.kind==='regional')regional.push(v)
   }
   function button(id,label,rows,fallback){

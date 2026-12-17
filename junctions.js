@@ -13,7 +13,7 @@ function at(pts,d){
  const p=lerp(a,b,t)
  for(const key of ['nx','nz','y','raw'])p[key]=a[key]+(b[key]-a[key])*t
  const l=Math.hypot(p.nx,p.nz)||1
- return {...p,d,nx:p.nx/l,nz:p.nz/l,wet:a.wet||b.wet}
+ return {...p,d,nx:p.nx/l,nz:p.nz/l,wet:a.wet||b.wet,tunnel:a.tunnel||b.tunnel,elevated:a.elevated||b.elevated}
 }
 
 export function junctions({paved,smooth},network){
@@ -21,7 +21,7 @@ export function junctions({paved,smooth},network){
  for(const node of network.nodes.values()){
   if(smooth.has(node.id)||node.links.length<2)continue
   const arms=node.links.map(i=>{
-   const r=paved[i],kind=types[r.type]
+   const r=paved[i],kind=r.kind||types[r.type]
    const side=network.edges[i].from===node.id?0:1
    const p=r.pts.at(-side),sign=side?-1:1
    const dx=p.nz*sign,dz=-p.nx*sign
@@ -76,7 +76,7 @@ export function junctions({paved,smooth},network){
   const crossings=ends[i].filter(a=>a&&a.multi)
   const straight=pts.filter(p=>p.half)
   const available=straight.length?(head?straight[0].d-from:to-straight.at(-1).d):to-from
-  const zebra=type>0&&type!==4&&available>4*crossings.length+1
+  const zebra=type>0&&!types[type].fast&&!types[type].active&&available>4*crossings.length+1
   const before=zebra&&head?.multi?from+3.1:from,after=zebra&&tail?.multi?to-3.1:to
   const list=pts.filter(p=>p.d>before+.001&&p.d<after-.001)
   if(before>from)list.unshift({...at(pts,before),crossing:true})
@@ -96,7 +96,7 @@ export function junctions({paved,smooth},network){
     else list[j]={...p,[sign]:width}
    }
   }
-  return {pts:list,type,head,tail}
+  return {...paved[i],pts:list,type,head,tail}
  })
  return {links,joins}
 }

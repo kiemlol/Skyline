@@ -1,3 +1,4 @@
+import {streetOptions} from './road-design.js'
 import {checkMarket} from './market.js'
 import {checkUrban} from './access.js'
 import {newServices,validateServices,reserve,refresh} from './civic-data.js'
@@ -68,7 +69,7 @@ export function validate(data){
  if(data.calendar!=null&&(!Number.isFinite(data.calendar)||data.calendar<0))bad()
  validateDistrict(data.district)
  if(data.controls&&(typeof data.controls!=='object'||Object.keys(data.controls).length>4100||
-   Object.entries(data.controls).some(([id,v])=>! /^-?\d+\/-?\d+$/.test(id)||!['circle','yield','signal','turn'].includes(v))))bad()
+   Object.entries(data.controls).some(([id,v])=>! /^-?\d+\/-?\d+(\/-?\d+)?$/.test(id)||!['circle','yield','signal','slip','turn'].includes(v))))bad()
  if(data.mobility&&(!Array.isArray(data.mobility.stock)||data.mobility.stock.length>530000||
   data.mobility.stock.some(a=>!Array.isArray(a)||a.length!==2||!a.every(Number.isFinite))))bad()
  if(data.mobility?.schema===2){
@@ -78,7 +79,10 @@ export function validate(data){
  let budget=0
  for(const r of data.roads){
   if((r.one!==undefined&&![0,1,-1].includes(r.one))||!Number.isInteger(r.type)||!types[r.type]||!Array.isArray(r.path)||r.path.length<2||r.path.length>256)bad()
+  if(r.structure&&!['deck','fill','tunnel'].includes(r.structure))bad()
+  if(r.style&&(typeof r.style!=='object'||Object.entries(r.style).some(([k,v])=>!streetOptions.includes(k)||typeof v!=='boolean')))bad()
   for(const [i,p] of r.path.entries()){
+   if(p.h!=null&&(!Number.isFinite(p.h)||Math.abs(p.h)>4000))bad()
    if(!Number.isFinite(p.x)||!Number.isFinite(p.z)||Math.max(Math.abs(p.x),Math.abs(p.z))>26990)bad()
    if(i)budget+=distance(r.path[i-1],p)
   }
@@ -132,8 +136,8 @@ export class City{
   if(this.managed&&result.cost>this.cash)result.error='Ngân sách không đủ'
   if(!result.error&&args.mode==='upgrade'){
    const road=result.next[this.roads.findIndex((r,i)=>r!==result.next[i])]
-   if(road){
-    const others=result.next.filter(r=>r!==road)
+   if(road&&!result.samples[result.next.indexOf(road)].custom){
+    const others=result.next.filter(r=>r!==road&&!r.structure)
     const otherLayout=layout(others.map(r=>profile(r,this.field)),this.field)
     const sample=result.samples[result.next.indexOf(road)]
     const margin=types[road.type].width/2
@@ -156,7 +160,15 @@ export class City{
  build(q){
   if(!q?.next||q.error||(this.managed&&this.cash<q.cost))return false
   const paid=this.managed?q.cost:0
-  this.history.push({before:this.roads,after:q.next,paid,capital:q.cost,old:this.district.serialize()})
+  const beforeControl=this.controls,afterControl={...beforeControl}
+  if(q.moved&&beforeControl[q.moved.from]){
+   if(q.moved.to)afterControl[q.moved.to]=beforeControl[q.moved.from]
+   delete afterControl[q.moved.from]
+  }
+  const live=graph(q.next).nodes
+  for(const id in afterControl)if(!live.has(id))delete afterControl[id]
+  this.controls=afterControl
+  this.history.push({before:this.roads,after:q.next,beforeControl,afterControl,paid,capital:q.cost,old:this.district.serialize()})
   if(this.history.length>40)this.history.shift()
   this.future.length=0
   this.cash-=paid
@@ -175,7 +187,7 @@ export class City{
  }
  regulate(edge,node,rule){
   if(node){
-   if(!this.network.nodes.has(node)||!['circle','yield','signal','turn','auto'].includes(rule))return false
+   if(!this.network.nodes.has(node)||!['circle','yield','signal','slip','turn','auto'].includes(rule))return false
    const next={...this.controls}
    if(rule==='auto')delete next[node];else next[node]=rule
    this.history.push({control:true,before:this.controls,after:next,paid:0})
@@ -183,7 +195,7 @@ export class City{
   }else{
    if(!this.roads[edge])return false
    const next=this.roads.slice()
-   next[edge]={...next[edge],one:rule}
+   next[edge]={...next[edge],one:rule||Number(types[next[edge].type].one)}
    this.history.push({direction:true,before:this.roads,after:next,paid:0})
    this.roads=next
   }
@@ -211,6 +223,7 @@ export class City{
   }
   item[redo?'old':'next']=this.district.serialize()
   const state=redo?item.next:item.old
+  if(item.beforeControl)this.controls=redo?item.afterControl:item.beforeControl
   if(item.paint){
    this.district.restore(state,this.elapsed,!this.rate)
    this.field.roadRevision=++this.rev

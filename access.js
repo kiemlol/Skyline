@@ -33,10 +33,10 @@ function register(m,l,a){
  }
 }
 const cell=(p,i=0,j=0)=>(Math.floor(p.x/130)+i)+'/'+(Math.floor(p.z/130)+j)
-export function road(m,p){
+export function road(m,p,bus=false){
  let best=24,res
  for(const l of m.map.links){
-  if(!l.type||l.type===4||l.len<35)continue
+  if(!l.type||l.kind.fast||l.kind.active||l.custom||l.kind.bus&&!bus||l.len<35)continue
   const q=nearestPoint(l,p)
   if(q.gap>=best)continue
   const d=clamp(q.d,13,l.len-13),o=sample(l,d)
@@ -47,7 +47,7 @@ export function road(m,p){
  return res
 }
 export function buildAccess(m,p,kind){
- const spot=road(m,p),u=m.urban
+ const spot=road(m,p,!amenities[kind][1]),u=m.urban
  if(!spot)return 'Chọn cạnh đường trên đất liền, dài ít nhất 35 m'
  const {l,d,o,side}=spot
  const [name,cap,cost]=amenities[kind]
@@ -80,7 +80,7 @@ export function accessNetwork(m){
  for(const l of m.map.links){l.stop=undefined;l.platforms=[];l.bays=[]}
  for(const a of m.stops){const l=m.map.links[a.edge];l.stop=a;l.platforms.push(a)}
  for(const site of m.urban.sites){
-  const hit=road(m,site)
+  const hit=road(m,site,!amenities[site.kind][1])
   if(!hit||distance(hit.o,site)>5)continue
   const {l,d}=hit,[name,cap]=amenities[site.kind]
   if(site.kind==='garage'||site.kind==='lot'){
@@ -91,7 +91,7 @@ export function accessNetwork(m){
   register(m,l,{...site,d,name:name+' '+site.id.slice(1),edge:l.id,bus:!cap,capacity:cap})
  }
  for(const l of m.map.links){
-  if(!l.type||l.type===4||l.len<42)continue
+  if(!l.type||l.kind.fast||l.kind.active||l.kind.bus||l.custom||l.style?.parking===false||l.len<42)continue
   const facilities=l.bays.slice()
   const wet=l.pts.filter(p=>p.wet)
   for(let d=17;d<l.len-13;d+=7){
@@ -132,7 +132,7 @@ export function addRoute(m,stops){
  if(m.urban.routes.some(r=>r.stops.join(',')===key||r.stops.slice().reverse().join(',')===key))return 'Tuyến đã tồn tại'
  const points=stops.map(id=>m.places.get(id))
  if(!points.every(a=>a?.bus))return 'Trạm đã mất kết nối'
- for(let i=1;i<points.length;i++)if(!m.map.route(points[i-1],points[i],true)||!m.map.route(points[i],points[i-1],true))return 'Cần đường hai chiều đủ rộng giữa các trạm'
+ for(let i=1;i<points.length;i++)if(!m.map.route(points[i-1],points[i],true,true)||!m.map.route(points[i],points[i-1],true,true))return 'Cần đường hai chiều đủ rộng giữa các trạm'
  m.urban.routes.push({id:m.urban.next++,stops:stops.slice(),next:m.time})
  m.accessRev++;m.city.rev++
  return null

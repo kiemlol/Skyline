@@ -45,6 +45,7 @@ export function layout(samples,field,alignment,net){
   const w=types[type].width/2
   for(let i=1;i<pts.length;i++){
    const a=pts[i-1],b=pts[i],id=loc(a.x,a.z)
+   if(a.tunnel&&b.tunnel&&Math.min(a.raw-a.y,b.raw-b.y)>6)continue
    if(!buckets.has(id))buckets.set(id,[])
    buckets.get(id).push({a,b,width:Math.max(a.half??w,b.half??w)})
   }
@@ -73,7 +74,7 @@ export function layout(samples,field,alignment,net){
  }
  const fronts=[]
  for(const [edge,r] of samples.entries()){
-  if(r.type===4)continue
+  if(types[r.type].fast||types[r.type].active||types[r.type].bus||r.custom)continue
   const {pts,len}=r,half=types[r.type].width/2
   const count=Math.floor((len-2*half)/8)
   const [a,b]=alignment.cuts[edge],{head,tail}=shape.links[edge]

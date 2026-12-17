@@ -2,7 +2,7 @@
 export function boundaries(map){
  const gates=[]
  for(const l of map.links){
-  if(l.type!==4||l.len<36)continue
+  if(!l.kind.highway||l.len<36)continue
   for(const n of [l.a,l.b]){
    if(n.links.length!==1)continue
    gates.push({id:'g'+n.id,edge:l.id,d:n===l.a?9:l.len-9,side:n===l.a?1:-1,

@@ -22,7 +22,7 @@ const inLane=(v,a,lane)=>v.leg.a===a&&(Math.abs(v.lane-lane)<.8||v.targetLane===
 const gapAt=(v,others,a,lane,u,margin)=>!others.some(o=>o!==v&&inLane(o,a,lane)&&Math.abs(o.u-u)<(v.length+o.length)*.5+margin)
 const laneFor=(path,i,model)=>{
  const {a}=path[i],next=path[i+1]?.a
- if(!next&&a.link.type!==4)return a.link.lanes-1
+ if(!next&&!a.link.kind.highway)return a.link.lanes-1
  const turn=next?turnAt(a,next):0
  if(turn<0)return 0
  if(turn>0||model<15)return a.link.lanes-1
@@ -60,11 +60,11 @@ export class Mobility extends Journeys{
 
    // Stops are set back from intersections. The west and east perimeter
    // access points stand in for the regional freight network.
-   const eligible=this.map.links.filter(l=>l.len>54&&l.type>0&&l.type!==4)
+   const eligible=this.map.links.filter(l=>l.len>54&&l.type>0&&!l.kind.fast&&!l.kind.active&&!l.kind.bus&&!l.custom)
    this.autoStops=eligible.filter(l=>l.id%5===1||l.type>=2).map(l=>({
     edge:l.id,d:l.len*.38,side:1,bus:true,name:'Trạm xe buýt '+(l.id+1),id:'b'+l.a.id+'_'+l.b.id}))
 
-   const perimeter=this.map.links.filter(l=>l.len>30&&l.type!==4&&!l.pts.some(p=>p.wet)).sort((a,b)=>Math.min(a.a.x,a.b.x)-Math.min(b.a.x,b.b.x))
+   const perimeter=this.map.links.filter(l=>l.len>30&&!l.kind.fast&&!l.kind.active&&!l.kind.bus&&!l.custom&&!l.pts.some(p=>p.wet)).sort((a,b)=>Math.min(a.a.x,a.b.x)-Math.min(b.a.x,b.b.x))
    this.gates=[]
    for(const [l,west] of [[perimeter[0],true],[perimeter.at(-1),false]])if(l){
     this.gates.push({edge:l.id,d:(l.a.x<l.b.x)===west?12:l.len-12,side:1,gate:true,name:west?'Cửa ngõ Tây':'Cửa ngõ Đông',id:west?'west':'east'})
@@ -515,7 +515,7 @@ export class Mobility extends Journeys{
 
    if(leader)limit=Math.min(limit,safeSpeed(gap,v.speed,leader.speed,driver))
    const stop=Math.min((v.leg.end-v.leg.start)*.62,3.8+v.length*.5)
-   const red=control&&lightState(n,l.id,this.time)!=='green'&&n.rule==='signal'
+   const red=control&&!(n.slip&&v.turning>0&&v.lane===l.lanes-1)&&lightState(n,l.id,this.time)!=='green'&&n.rule==='signal'
    const stopAt=left-stop
    const gated=control&&!v.passed
    if(gated&&stopAt<(v.turning?3:13)&&!leader){

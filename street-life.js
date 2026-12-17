@@ -173,6 +173,7 @@ export function streetLife(root){
     if(!l.pts.some(inRange))continue
     visible.push(l)
     if(dist>.54)continue
+    if(l.custom&&l.tunnel>0)continue
     for(const a of l.arcs){
      const n=a.to
      if(n.links.length>=3&&l.type!==0){
@@ -194,7 +195,7 @@ export function streetLife(root){
       }
      }
     }
-    if(l.one&&l.len>8){
+    if(l.one&&l.arcs.length&&l.len>8){
      const q=place(l.arcs[0],l.len*.55,0)
      q.y=(q.y+.19)*amp+.091;arrow(q,q.yaw,0)
      const p=surface(l,l.one===1?l.len-2:2,-l.one*(l.half+.36))
@@ -203,13 +204,13 @@ export function streetLife(root){
      post(p.x,p.y+2.42,p.z,.82,.12,.82,'#e4342b',yaw,pi/2)
      street(p,yaw,0,2.42,.07,.6,.145,.02,cream)
     }
-    if(l.type===0)continue
+    if(l.type===0&&!l.style?.trees&&!l.style?.lights)continue
     for(let d=17;d<l.len-9;d+=32){
      const s=d%64<32?1:-1,p=surface(l,d,s*(l.half+.45))
      if(!inRange(p)||l.stop&&Math.abs(d-l.stop.d)<4)continue
-     lightPole(p,s)
-     if(l.type===4||l.pts.some(p=>p.wet))continue
-     if(l.type>=2&&detail>0){
+     if(l.style?.lights!==false)lightPole(p,s)
+     if(l.kind.fast||l.custom||l.pts.some(p=>p.wet))continue
+     if((l.style?.trees??l.type>=2)&&detail>0){
       const q=surface(l,d,-s*(l.half+1.4))
       post(q.x,q.y+1.22,q.z,.29,2.46,.29,'#80563d')
       tree(q.x,q.y+3.05,q.z,2.6,3.26,2.63,leaf)
@@ -271,8 +272,34 @@ export function streetLife(root){
     }
    }
    if(dist<.55)for(const n of m.map.nodes){
-    if(n.rule!=='circle'||!inRange(n))continue
+    if(!inRange(n)||!n.arms)continue
+    if(n.slip){
+     for(const a of n.arms){
+      const l=m.map.links[a.i]
+      if(l.lanes<2)continue
+      const arc=l.arcs.find(q=>q.to===n)
+      if(!arc)continue
+      const b=n.links.flatMap(i=>m.map.links[i].arcs).find(q=>q.from===n&&q.link!==l&&turnAt(arc,q)===1)
+      if(!b)continue
+      const lane=l.lanes-1,last=b.link.lanes-1
+      const path=connector(arc,lane,b,last).pts
+      for(let i=1;i<path.length;i+=2)line(box,path[i-1],path[i],.19*amp+.16,.18,cream,amp)
+      const mid=path[Math.floor(path.length/2)],d=Math.hypot(mid.x-n.x,mid.z-n.z)||1
+      if(d>5){
+       const p={x:mid.x+(n.x-mid.x)*2.64/d,y:(mid.y+.19)*amp+.1,z:mid.z+(n.z-mid.z)*2.64/d}
+       circle(post,p,.79,.19,cream);circle(post,p,.59,.23,gold)
+      }
+     }
+    }
+    if(n.rule!=='circle')continue
     const p={...n,y:(n.arms.reduce((s,a)=>s+a.point.y,0)/n.arms.length+.19)*amp+.091}
+    if(n.rings===2){
+     const r=n.radius+2.82
+     for(let i=0;i<24;i+=2){
+      const t=i*pi/12
+      box(p.x+r*Math.cos(t),p.y+.057,p.z+r*Math.sin(t),.14,.036,r*.245,cream,-t)
+     }
+    }
     circle(post,p,n.radius,.27,cream)
     circle(post,p,n.radius-.22,.32,leaf)
     tree(p.x,p.y+.67,p.z,n.radius*1.34,.93,n.radius*1.34,'#719d40')
@@ -299,7 +326,7 @@ export function streetLife(root){
    if(keyRoute!==draftKey||draftMap!==m.map){
     draftKey=keyRoute;draftMap=m.map
     for(let i=1;i<m.routeDraft.length;i++){
-     const path=m.map.route(m.places.get(m.routeDraft[i-1]),m.places.get(m.routeDraft[i]),true)
+     const path=m.map.route(m.places.get(m.routeDraft[i-1]),m.places.get(m.routeDraft[i]),true,true)
      if(!path)continue
      let prev
      for(const {a,start,end} of path){

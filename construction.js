@@ -5,7 +5,7 @@ import {District} from './district.js'
 import {zoning,seedTown} from './zoning.js'
 import {cityModels} from './buildings.js'
 import {Vector3} from 'three'
-import {types,snap,distance,graph} from './roads.js'
+import {types,closestNode,snap,distance,graph} from './roads.js'
 import {alignRoads} from './bends.js'
 import {layout} from './parcels.js'
 import {City,initial,storage} from './city.js'
@@ -16,7 +16,13 @@ const fmt=n=>n.toLocaleString('vi-VN',{maximumFractionDigits:2})
 const money=n=>n>=1000?fmt(n/1000)+' tỷ ₫':fmt(n)+' tr ₫'
 const metres=n=>n>=1000?fmt(n/1000)+' km':Math.round(n)+' m'
 const rates=[0,1,2,4]
-const modes={straight:['Chọn điểm đầu','Chọn điểm cuối'],curve:['Chọn điểm đầu','Chọn điểm điều khiển','Chọn điểm cuối'],blocks:['Chọn góc đầu tiên','Chọn cạnh đầu tiên','Chọn chiều sâu khu phố'],upgrade:['Chọn mặt cắt mới rồi bấm lên đường'],delete:['Chọn đoạn cần phá dỡ']}
+const modes={
+ cubic:['Chọn điểm đầu','Chọn tay nắm thứ nhất','Chọn tay nắm thứ hai','Chọn điểm cuối'],
+ stroke:['Kéo để vẽ tuyến đường','Thả để xem trước'],
+ parallel:['Chọn điểm đầu cặp đường','Chọn điểm cuối'],
+ split:['Chọn điểm chia trên đường'],merge:['Chọn nút giữa hai đoạn cùng loại'],
+ move:['Chạm hoặc kéo một nút','Chọn vị trí mới'],junction:['Chạm nút giao để áp dụng ngay'],
+ straight:['Chọn điểm đầu','Chọn điểm cuối'],curve:['Chọn điểm đầu','Chọn điểm điều khiển','Chọn điểm cuối'],blocks:['Chọn góc đầu tiên','Chọn cạnh đầu tiên','Chọn chiều sâu khu phố'],upgrade:['Chọn mặt cắt mới rồi bấm lên đường'],delete:['Chọn đoạn cần phá dỡ']}
 const sections=kind=>{
  const paths=kind.section.map(([l,r,h,color,dash])=>{
   const x=50+(l+r)*42/kind.width,w=(r-l)*84/kind.width
@@ -48,7 +54,7 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
  let flow
  let dirtyView=0,lastPointer=null,needPreview=false,press=null
  // A committed pick is not a hover preview. Touch browsers emit pointerleave on release.
- const pins=Array.from({length:3},(_,i)=>{
+ const pins=Array.from({length:4},(_,i)=>{
   const el=document.createElement('span')
   el.className='road-pin'
   el.hidden=true
@@ -63,7 +69,7 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
    const p=picked[i]
    if(!p||!cam||tool==='upgrade'||tool==='delete'){el.hidden=true;return}
    const x=p.x/1000,z=p.z/1000
-   const h=Math.max(u.bed.value?-1:0,field.sample(x,z))
+   const h=Math.max(u.bed.value?-1:0,field.sample(x,z))+(p.h||0)/1000
    screen.set(x,h*u.amp.value,z).project(cam)
    el.hidden=Math.abs(screen.x)>1||Math.abs(screen.y)>1||Math.abs(screen.z)>1
    if(el.hidden)return
@@ -187,29 +193,86 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
  window.addEventListener('pagehide',save)
  function quoteText(q,points){
   if(q.error)return q.error
-  const [a,b]=points
+  const a=points[0],b=points.at(-1)
   const angle=b?' · '+Math.round((Math.atan2(a.z-b.z,b.x-a.x)*180/Math.PI+360)%360)+'°':''
-  return metres(q.len)+angle+' · Dốc '+fmt(q.slope)+'%'+(q.bridge?' · Cầu '+metres(q.bridge):'')+' · '+money(q.cost)
+  return metres(q.len)+angle+(Number.isFinite(q.curveRadius)?' · R '+metres(q.curveRadius):'')+(q.tunnel?' · Hầm '+metres(q.tunnel):'')+(q.fill?' · Đắp '+metres(q.fill):'')+' · Dốc '+fmt(q.slope)+'%'+(q.bridge?' · Cầu '+metres(q.bridge):'')+' · '+money(q.cost)
  }
  function clearGhost(){
   dispose(ghost);ghost=null;dirtyView++
   if(draft){dispose(draft.root);draft=null}
   $('measure').hidden=true
  }
+ let drag=null,style
+ const groups=[[0,1,2,3,5],[18,19,20,21,22,23],[6,7,8],[9,10,4,11,12,13],[14,15,16,17]]
+ const controls={walk:$('walk'),median:$('median'),lights:$('lights'),trees:$('treesRoad'),parking:$('parking')}
+ const grade=$('gradeMode'),height=$('heightRoad'),gap=$('gapRoad')
+ function resetOptions(){
+  style=undefined
+  const k=types[kind],walk=!k.fast&&!k.active
+  const defaults={walk,median:k.width>=32&&!k.one,lights:kind!==0,trees:kind>=2&&!k.fast,parking:walk&&!k.bus&&kind!==0}
+  for(const [n,b] of Object.entries(controls)){
+   b.checked=defaults[n]
+   b.disabled=n==='trees'&&k.fast||n==='walk'&&!walk||n==='median'&&(k.one||k.lanes<4)||n==='parking'&&(!walk||k.bus||kind===0)
+  }
+  gap.min=Math.ceil(k.width+1);gap.value=Math.ceil(k.width+12)
+  $('gapLabel').value=gap.value+' m'
+ }
+ function choose(i){kind=i;resetOptions();activate()}
+ $('roadSet').onchange=e=>{choose(groups[e.target.selectedIndex][0]);$('kinds').scrollLeft=0}
+ $('roadOptions').onclick=e=>{
+  const box=$('roadConfig')
+  box.hidden=!box.hidden;e.currentTarget.setAttribute('aria-expanded',!box.hidden)
+ }
+ for(const [n,b] of Object.entries(controls))b.onchange=()=>{
+  style={...style,[n]:b.checked}
+  if(n==='walk'){
+   if(!b.checked){controls.parking.checked=false;style.parking=false}
+   controls.parking.disabled=!b.checked||types[kind].bus||!kind
+  }
+  clear()
+ }
+ $('defaultStreet').onclick=()=>{resetOptions();clear()}
+ $('edgeSnap').onchange=$('flipRoad').onchange=clear
+ $('xray').onchange=()=>dirtyView++
+ gap.oninput=()=>{$('gapLabel').value=gap.value+' m';clear()}
+ function elevation(){
+  $('elevation').value=(+height.value>0?'+':'')+height.value+' m'
+  if(grade.value==='manual'&&picked.length&&!pending){clearGhost();return}
+  clear()
+ }
+ height.oninput=elevation
+ grade.onchange=()=>{
+  const g=grade.value
+  height.min=g==='manual'||g==='tunnel'?-30:1
+  height.max=g==='tunnel'?-1:30
+  height.value=g==='manual'?0:g==='tunnel'?-10:g==='fill'?3:10
+  $('heightRow').hidden=g==='flat'
+  clear();elevation()
+ }
+ resetOptions()
  function clear(){
+  drag=null;press=null
   clearGhost()
   picked=[];pending=null;lastPointer=null;needPreview=false
   placePins()
   $('confirmRoad').disabled=true
-  $('confirmRoad').textContent=tool==='delete'?'Phá':tool==='upgrade'?'Đổi':'Xây'
+  $('confirmRoad').textContent=({move:'Dời',split:'Chia',merge:'Gộp'})[tool]??(tool==='delete'?'Phá':tool==='upgrade'?'Đổi':'Xây')
   $('confirmRoad').classList.toggle('danger',tool==='delete')
   $('discard').hidden=true
-  $('roadHelp').textContent=modes[tool][0]+' · '+(tool==='delete'?'Chỉ xóa giữa hai nút':fmt(types[kind].cost)+' tr ₫/m')
+  $('roadHelp').textContent=modes[tool][0]+(['junction','split','merge','move'].includes(tool)?'':' · '+(tool==='delete'?'Chỉ xóa giữa hai nút':fmt(types[kind].cost)+' tr ₫/m'))
   sync()
  }
  function activate(){
+  if(tool==='blocks'&&grade.value!=='flat'){grade.value='flat';grade.onchange()}
+  grade.disabled=tool==='blocks'
+  $('parallelRow').hidden=tool!=='parallel'
+  $('junctionRow').hidden=tool!=='junction'
+  $('kinds').hidden=tool==='junction'
+  $('confirmRoad').hidden=tool==='junction'
   Array.from($('kinds').children).forEach((b,i)=>{
    b.classList.toggle('active',i===kind)
+   const order=groups[$('roadSet').selectedIndex].indexOf(i)
+   b.hidden=order<0;b.style.order=order
    b.disabled=tool==='delete'
   })
   for(const b of $('modes').children)b.classList.toggle('active',tool===b.dataset.tool)
@@ -219,7 +282,7 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
   const b=document.createElement('button')
   b.title=k.name+' · '+k.speed+' km/h · Dốc tối đa '+k.grade+'% · '+k.cost+' triệu ₫/m'
   b.innerHTML=sections(k)+k.name+'<small>'+k.width+' m · '+k.lanes+' làn</small>'
-  b.onclick=()=>{kind=i;activate()}
+  b.onclick=()=>choose(i)
   $('kinds').append(b)
  }
  for(const b of $('modes').children)b.onclick=()=>{tool=b.dataset.tool;activate()}
@@ -285,15 +348,48 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
   if(k==='enter'&&pending){e.preventDefault();commit()}
   if((e.ctrlKey||e.metaKey)&&['z','y'].includes(k)){e.preventDefault();undo(e.shiftKey||k==='y')}
  })
- function draw(e,select=false){
-  if(!enabled||pending||!e)return
+ function pick(e){
   const at=hit(e)
+  if(!at)return
   const radius=Math.max(6,Math.min(60,state.dist*(e.pointerType==='touch'?18000:12500)/innerHeight))
-  const changing=tool==='upgrade'||tool==='delete'
-  const p=snap(city.roads,{x:at.x*1000,z:at.z*1000},radius,picked.at(-1),align&&!changing)
-  const points=[...picked,p]
-  const complete=points.length===modes[tool].length
-  const args={points,type:kind,mode:complete?tool:'straight',radius}
+  const changing=['upgrade','delete','split','merge','junction','move'].includes(tool)
+  const raw={x:at.x*1000,z:at.z*1000,h:grade.value==='manual'?+height.value:0}
+  let p=snap(city.roads,raw,radius,picked.at(-1),align&&!changing,field,$('edgeSnap').checked,types[kind].width)
+  if(tool==='move'&&!picked.length||tool==='merge'||tool==='junction'){
+   const node=closestNode(city.roads,raw,Math.max(14,radius))
+   if(!node)return
+   p={...node,joining:true,snap:'Nút giao'}
+  }
+  return {p,radius,changing}
+ }
+ function draw(e,select=false,stroke=null){
+  if(!enabled||pending||!e||tool==='junction'&&!select)return
+  const hitRoad=pick(e)
+  if(!hitRoad){
+   clearGhost()
+   if(select)$('roadHelp').textContent='Chạm gần tâm nút hơn'
+   return
+  }
+  const {p,radius,changing}=hitRoad
+  if(tool==='junction'){
+   if(!select)return
+   const sim=flow.sim,rule=$('junctionRule').value
+   sim.sync()
+   const n=sim.map.nodes.find(n=>n.id===p.id)
+   if(!n||n.links.length<3)return notify('Chọn nút có ít nhất ba nhánh')
+   if((rule==='circle'||rule==='turn')&&n.radius<2)return notify('Nút này quá hẹp để quay đầu')
+   if(city.regulate(null,n.id,rule)){
+    sim.sync();save();sync();dirtyView++
+    const updated=sim.map.nodes.find(m=>m.id===p.id)
+    notify(rule==='circle'?'Vòng xuyến '+updated.rings+' làn':'Đã cập nhật nút giao')
+   }
+   return
+  }
+  const points=stroke?[...stroke,p]:[...picked,p]
+  const complete=!!stroke||points.length===modes[tool].length
+  const auto=!changing&&['deck','tunnel','fill'].includes(grade.value)
+  const args={points,type:kind,mode:complete?tool:'straight',radius,style,
+   spacing:+gap.value*($('flipRoad').checked?-1:1),structure:auto?grade.value:undefined,peak:auto?+height.value:0}
   let q=complete||points.length>=2?city.quote(args):null
   clearGhost()
   if(q||!select){
@@ -307,6 +403,7 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
 
   if(!select)return
   if(complete&&q.error){
+   if(stroke)clear()
    $('roadHelp').textContent=q.error
    return
   }
@@ -344,14 +441,35 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
   if(flow.active)return flow.down(e)
   if(zone.active)return zone.down(e)
   if(!enabled)return
-  if(!e.isPrimary||e.button!==0||e.shiftKey){press=null;return}
+  if(!e.isPrimary||e.button!==0||e.shiftKey){if(drag)clear();press=null;return}
   press=e
+  if(!pending&&!picked.length&&(tool==='move'||tool==='stroke')&&pick(e)){
+   draw(e,true)
+   if(picked.length)drag={start:e,path:[picked[0]],moved:false}
+  }
  }
  function move(e){
   if(works.active)return works.move(e)
   if(flow.active)return flow.move(e)
   if(zone.active)return zone.move(e)
   if(!enabled)return
+  if(drag){
+   if(e.pointerId!==drag.start.pointerId)return
+   if(Math.hypot(e.clientX-drag.start.clientX,e.clientY-drag.start.clientY)>5)drag.moved=true
+   if(drag.moved&&tool==='move'){lastPointer=e;needPreview=true}
+   if(drag.moved&&tool==='stroke'){
+    const at=hit(e)
+    if(at){
+     const p={x:at.x*1000,z:at.z*1000}
+     if(distance(drag.path.at(-1),p)>4&&drag.path.length<512){
+      drag.path.push(p);clearGhost()
+      ghost=preview({paths:[drag.path]},field,[],state.dist,tool)
+      scene.add(ghost)
+     }
+    }
+   }
+   return true
+  }
   if(press&&Math.hypot(e.clientX-press.clientX,e.clientY-press.clientY)>5)press=null
   if(!e.buttons){lastPointer=e;needPreview=true}
  }
@@ -359,6 +477,16 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
   if(works.active)return works.end(e)
   if(flow.active)return flow.end(e)
   if(zone.active)return zone.end(e)
+  if(drag){
+   const d=drag
+   drag=press=null;needPreview=false
+   if(e.type!=='pointerup'||e.pointerId!==d.start.pointerId||tool==='stroke'&&!d.moved){clear();return}
+   if(d.moved){
+    draw(e,true,tool==='stroke'?d.path:null)
+    if(tool==='stroke'&&!pending&&picked.length)clear()
+   }
+   return
+  }
   if(e.type==='pointerup'&&press&&press.pointerId===e.pointerId){
    needPreview=false;draw(e,true)
   }
@@ -393,12 +521,13 @@ export async function construction({scene,cam,u,field,hit,state,target,refreshMa
   const amp=u.amp.value
   network.root.visible=!draft
   const active=draft||network
+  active.underground.visible=$('xray').checked||enabled&&(grade.value==='tunnel'||grade.value==='manual'&&+height.value<0)
   active.root.scale.set(.001,.001*amp,.001)
   active.root.position.y=.00008
   active.plots.visible=(zone.active||enabled&&parcel)&&state.dist<3.5
   if(!draft)zone.update(network.plots)
   if(models(pending?.draftDistrict||city.district,state,amp,u.light?.value||0,zone.hide,$('trees').checked))dirtyView++
-  if(flow.update(running?dt:0,amp,!!draft||enabled||zone.active||terrainEditor()?.active))dirtyView++
+  if(flow.update(running?dt:0,amp,!!draft||enabled&&tool!=='junction'||zone.active||terrainEditor()?.active))dirtyView++
   if(ghost)ghost.scale.set(.001,.001*amp,.001)
   bed(draft?.paved??city.alignment.paved,state.x,state.z)
   if(works.update(amp,!!draft||!!terrainEditor()?.active))dirtyView++

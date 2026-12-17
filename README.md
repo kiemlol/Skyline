@@ -1,6 +1,17 @@
-# Đà Nẵng • Giai đoạn 7
+# Đà Nẵng • Giai đoạn 8A
 
 Bản đồ địa hình 3D, cải tạo đất và xây dựng mạng đường. Không có đường hoặc nhà dựng sẵn khi bắt đầu thành phố mới. Tệp Song-Han.json cung cấp một ví dụ độc lập.
+
+## Bản 16 • Giai đoạn 8A • Thiết kế mạng đường
+
+Mở **Giao thông** bằng phím B hoặc nút xây đường. Thành phố đã lưu ở các bản trước vẫn dùng được. Thử các thay đổi lớn trong thành phố mẫu hoặc xuất bản lưu trước khi chỉnh khu đã có dân cư.
+
+1. **Vẽ và sửa tuyến**. Cong kép cần điểm đầu, hai điểm điều khiển và điểm cuối. Vẽ tay bằng cách giữ và kéo. Song song tạo hai tuyến theo khoảng cách giữa hai tim đường, có thể đảo bên. Bật nam châm để bắt dính vào nút, tim đường hoặc góc bội của 45°. Bật Căn mép trong Tùy chỉnh để đặt đường cạnh tuyến cũ. Bảng đo hiển thị chiều dài, hướng, độ dốc lớn nhất và bán kính nhỏ nhất ước tính trên đoạn cong. Chia đoạn tại vị trí chạm, gộp hai đoạn tương thích gần thẳng hàng hoặc kéo một nút để dời cả các nhánh. Bấm xác nhận sau khi xem trước.
+2. **Mặt cắt**. Chọn trong 24 mẫu thuộc nhóm Đô thị, Một chiều, Vành đai, Cao tốc và Chuyên dụng. Vuốt ngang danh sách mẫu trên màn hình hẹp. Đường một chiều chạy theo hướng vẽ. Chỉnh vỉa hè, dải phân cách, đèn, cây và chỗ đỗ theo loại đường. Dùng Nâng cấp để áp dụng cho tuyến đã có. Ô tô không đi vào đường bộ hành, đường xe đạp hay đường dành riêng cho buýt. Bản này chưa có mô phỏng người đi xe đạp riêng.
+3. **Cao độ**. Cầu vượt, Hầm và Đắp nền tự tính hai đoạn dốc dẫn. Ví dụ, vẽ đường Dân cư dài 400 m với Cầu vượt +10 m cắt một tuyến ở giữa trên đất bằng. Hai tầng cách nhau tối thiểu 6 m sẽ không tạo nút. Với Từng điểm, chỉnh thanh trượt trước mỗi lần chạm, từ −30 đến +30 m so với địa hình tại đó. Để làm nhánh lên cầu, chọn 0 m ở đầu rồi chỉnh +10 m trước khi chọn điểm trên cầu cùng cao độ. Bật Hiện hầm để xem tuyến ngầm. Mô hình hầm dùng cửa hầm và lớp hiển thị xuyên địa hình. Đường qua sông cần cao từ 6 m trên mặt nước hoặc thấp hơn đáy từ 4 m.
+4. **Nút giao**. Chọn Nút giao, chọn chế độ rồi chạm nút có ít nhất ba nhánh để áp dụng ngay. Có thể chuyển giữa đèn, nhường đường, quay đầu, rẽ phải liên tục khi an toàn, vòng xuyến và tự động. Vòng xuyến có hai làn nếu các nhánh đều đủ rộng và đủ khoảng lùi. Dùng Hoàn tác để khôi phục thiết lập cũ.
+
+Chạy `node tools/check-8a.mjs` để kiểm tra cao độ, mặt cắt, nút giao và tuyến buýt. `node tools/check-controls.mjs` kiểm tra các thao tác cảm ứng mô phỏng. `npm test` chạy cả hai cùng các bộ kiểm thử của những giai đoạn trước.
 
 ## Bản 15 • Giai đoạn 7 • Kinh tế và chuỗi cung ứng
 
@@ -147,7 +158,7 @@ Nhấn B hoặc chọn Xây đường. Chọn mặt cắt, chọn công cụ và
 - Tại nơi hai đoạn đường nối nhau trên đất liền, game tự bo cua nếu đủ chỗ. Góc của khu phố cũ cũng được dựng lại khi mở bản lưu. Mặt đường ở góc nhọn được dựng theo đường viền bó vỉa. Khi đã chọn đủ điểm, bản xem trước thay thế hình đường cũ cho tới khi chọn Xây hoặc Hủy. Nếu hai đầu đường cụt quá sát nhau, hãy kéo dài nhánh hoặc chọn góc nối lớn hơn.
 - Thẳng dùng hai đầu mút. Cong dùng ba điểm gồm điểm đầu, điểm điều khiển và điểm cuối.
 - Bàn cờ dùng hai điểm tạo cạnh, điểm thứ ba xác định chiều sâu. Mỗi cạnh ít nhất 64 m, mỗi lần vẽ tối đa 64 ô phố.
-- Nút nam châm bật bắt dính vào nút, cạnh và góc 45°. Chạm vào đường có sẵn để nối, điểm đánh số màu vàng báo đã bắt dính. Nếu ở sát đầu đường, game dùng lại đầu mút. Nếu ở giữa tuyến, game tách tuyến và tạo nút chung. Các tuyến cắt nhau tạo nút giao cùng cao độ trên đất. Cầu đơn giản tự sinh khi hai đầu nằm trên đất khô và đủ khoảng lùi. Chưa hỗ trợ nút giao trên mặt cầu, khác mức hay hầm.
+- Nút nam châm bật bắt dính vào nút, cạnh và góc 45°. Chạm vào đường có sẵn để nối, điểm đánh số màu vàng báo đã bắt dính. Nếu ở sát đầu đường, game dùng lại đầu mút. Nếu ở giữa tuyến, game tách tuyến và tạo nút chung. Các tuyến cắt nhau tạo nút giao cùng cao độ trên đất. Cầu đơn giản tự sinh khi hai đầu nằm trên đất khô và đủ khoảng lùi. Với tuyến khác mức, chọn cao độ khi đặt điểm để nối đúng tầng.
 - Nâng cấp thay mặt cắt của một đoạn giữa hai nút. Phá dỡ xóa đoạn đó. Ctrl Z và Ctrl Y trong chế độ đường dùng lịch sử riêng với công cụ cải tạo đất, tối đa 40 thao tác trong phiên.
 - Nút thửa đất hiện hoặc ẩn lưới dọc đường. Màu từng ô thể hiện loại đất đã chọn.
 
@@ -161,7 +172,7 @@ Tự do không trừ tiền. Quản lý khởi đầu với 50 tỷ đồng. M�
 
 Mạng đường gồm các nút, đoạn và làn có hướng, hẻm một làn dùng chung hai hướng. Dựng mặt đường từ mặt cắt Blender và các điểm lấy mẫu cách nhau tối đa 5 m. Ở gần camera, lớp nền cục bộ 2 m điều chỉnh hiển thị trên DEM 32 m, không làm thay đổi vĩnh viễn lưới gốc. Không chỉnh đất trực tiếp dưới đường. Mỗi đoạn tối đa 8 km, toàn thành phố tối đa 2.000 đoạn và 350 km trong bản này.
 
-Lệnh blender -b --python tools/roadkit.py dựng năm mẫu trong DaNang-Roads.blend và tạo streets.json. Lệnh node tools/demo.mjs dựng lại Song-Han.json. Dùng Node.js 24, npm ci, npm test và npm run build. Tạo bản HTML ngoại tuyến sau khi build bằng python tools/offline.py. Kiểm tra ngã ba, ngã tư và độ ổn định khi zoom bằng `DUMP=1 node tools/check-bends.mjs && python tools/check-zoom.py && BENDS=1 python tools/shader_check.py` với ModernGL và EGL. Chạy DUMP=1 node tools/check-roads.mjs rồi DUMP=1 python tools/shader_check.py để kiểm tra hình học và shader bằng OpenGL trên Linux.
+Lệnh blender -b --python tools/roadkit.py dựng 24 mẫu trong DaNang-Roads.blend và tạo streets.json. Lệnh node tools/demo.mjs dựng lại Song-Han.json. Dùng Node.js 24, npm ci, npm test và npm run build. Tạo bản HTML ngoại tuyến sau khi build bằng python tools/offline.py. Kiểm tra ngã ba, ngã tư và độ ổn định khi zoom bằng `DUMP=1 node tools/check-bends.mjs && python tools/check-zoom.py && BENDS=1 python tools/shader_check.py` với ModernGL và EGL. Chạy DUMP=1 node tools/check-roads.mjs rồi DUMP=1 python tools/shader_check.py để kiểm tra hình học và shader bằng OpenGL trên Linux.
 
 ## Thao tác địa hình
 

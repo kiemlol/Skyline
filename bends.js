@@ -6,7 +6,7 @@ function blend(a,b,t){
  for(const k of ['nx','nz','raw','y','d'])p[k]=a[k]+(b[k]-a[k])*t
  const size=Math.hypot(p.nx,p.nz)||1
  p.nx/=size;p.nz/=size
- p.wet=a.wet||b.wet
+ p.wet=a.wet||b.wet;p.tunnel=a.tunnel||b.tunnel;p.elevated=a.elevated||b.elevated
  return p
 }
 function arm(sample,id,head){
@@ -17,7 +17,7 @@ function arm(sample,id,head){
   const index=Math.min(pts.length-1.0000001,(head?d:len-d)/len*(pts.length-1))
   return blend(pts[Math.floor(index)],pts[Math.floor(index)+1],index%1)
  }
- return {id,head,len,point,dx:end.nz*dir,dz:-end.nx*dir,kind:types[sample.type]}
+ return {id,head,len,point,dx:end.nz*dir,dz:-end.nx*dir,kind:sample.kind||types[sample.type]}
 }
 const half=k=>k.width/2
 const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x))
@@ -50,7 +50,7 @@ function fillet(a,b){
   const l=distance(c,d)
   if(l<.001)return
   const p={...lerp(c,d,t),nx:(c.z-d.z)/l,nz:(d.x-c.x)/l,
-   y:start.y+(end.y-start.y)*t,raw:start.raw+(end.raw-start.raw)*t,wet:false,
+   y:start.y+(end.y-start.y)*t,raw:start.raw+(end.raw-start.raw)*t,wet:false,elevated:start.elevated||end.elevated,tunnel:start.tunnel||end.tunnel,
    half:half(a.kind)*(1-s)+half(b.kind)*s,walk:a.kind.walk*(1-s)+b.kind.walk*s}
   if(arc){
    const sign=Math.sign(cross),sine=Math.sin(turn*t)*sign,cos=Math.cos(turn*t)

@@ -28,7 +28,7 @@ export function footways(map){
   return pts
  }
  for(const l of links){
-  if(l.type===4)continue
+  if(l.kind.fast||l.style?.walk===false)continue
   const ds=ends[l.id]=[l.pts[1].crossing?1.53:0,l.len-(l.pts.at(-2).crossing?1.53:0)]
   for(const s of [-1,1])join(key(l,0,s),key(l,1,s),side(l,ds[0],ds[1],s))
   for(const e of [0,1]){
@@ -41,7 +41,7 @@ export function footways(map){
   if(n.arms){
    for(const [i,a] of n.arms.entries()){
     const b=n.arms[(i+1)%n.arms.length],l=links[a.i],r=links[b.i]
-    if(l.type===4||r.type===4)continue
+    if(l.kind.fast||l.style?.walk===false||r.kind.fast||r.style?.walk===false)continue
     const pts=corners(a,b).filter((_,j)=>j%2===0).map(([,[x,y,z],[X,,Z]])=>({x:(x+X)/2,z:(z+Z)/2,y:y-.066}))
     pts.unshift(curb(l,ends[l.id][a.side],a.sign))
     pts.push(curb(r,ends[r.id][b.side],-b.sign))
@@ -49,7 +49,7 @@ export function footways(map){
    }
   }else if(n.links.length===2){
    const [a,b]=n.links.map(i=>links[i])
-   if(a.type===4||b.type===4)continue
+   if(a.kind.fast||a.style?.walk===false||b.kind.fast||b.style?.walk===false)continue
    const i=Number(a.b===n),j=Number(b.b===n)
    for(const s of [-1,1]){
     const t=i===j?-s:s
@@ -59,7 +59,7 @@ export function footways(map){
  }
  return function path(o,d,max=400){
   const a=links[o.edge],b=links[d.edge]
-  if(!a||!b||a.type===4||b.type===4||a.component!==b.component)return
+  if(!a||!b||a.kind.fast||a.style?.walk===false||b.kind.fast||b.style?.walk===false||a.component!==b.component)return
   const pts=[],crossings=[]
   function add(p){
    const last=pts.at(-1),gap=last?distance(p,last):0

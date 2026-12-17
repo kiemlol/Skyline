@@ -22,7 +22,7 @@ export function roadbed(u){
    const width=types[type].width/2
    for(let i=1;i<pts.length;i++){
     const a=pts[i-1],b=pts[i]
-    if(a.wet||b.wet)continue
+    if(a.wet||b.wet||a.elevated||b.elevated||a.tunnel||b.tunnel)continue
     const r=Math.max(a.half??width,b.half??width)+8
     const dx=b.x-a.x,dz=b.z-a.z,dd=dx*dx+dz*dz||1
     const x0=Math.max(0,Math.floor((Math.min(a.x,b.x)-left-r)/px))
@@ -37,7 +37,7 @@ export function roadbed(u){
      const idx=(k+n*j)*4
      const closeness=Math.max(1,255-Math.round(dist*8))
      if(weight<=0||closeness<=bytes[idx+3])continue
-     const y=Math.round((a.y+(b.y-a.y)*t)*20)
+     const y=Math.max(0,Math.round((a.y+(b.y-a.y)*t)*20))
      bytes[idx]=y>>8;bytes[idx+1]=y&255;bytes[idx+2]=weight;bytes[idx+3]=closeness
     }
    }
@@ -118,7 +118,8 @@ function strips(kind,zebra,dashes){
  }
  return bands
 }
-const oneWay=types.map(k=>[false,true].map(dashes=>strips({...k,section:k.section.map(([l,r,h,col,dash])=>Math.abs(l+r)<.001&&h>0&&h<.1?[l,r,h,'#fffbe8',true]:[l,r,h,col,dash])},false,dashes)))
+const oneWayBands=k=>[false,true].map(dashes=>strips({...k,section:k.section.filter(([l,r,h])=>h<=.16||Math.abs(l+r)>.001).map(([l,r,h,col,dash])=>Math.abs(l+r)<.001&&h>0&&h<.1?[l,r,h,'#fffbe8',true]:[l,r,h,col,dash])},false,dashes))
+const oneWay=types.map(oneWayBands)
 const sections=types.map(k=>[strips(k,false,false),strips(k,false,true),strips(k,true,false)])
 function rim(buf,center,curve,paving){
  for(let j=1;j<curve.length;j++){
@@ -155,12 +156,44 @@ function patch(buf,join,ghostColor){
  for(const [i,j,k] of T.ShapeUtils.triangulateShape(ring,[]))
   buf.tri(outline[i],outline[j],outline[k],ghostColor||tar)
 }
-function streets(alignment,network,field){
+// Index lower decks and ground lanes so that piers never occupy a carriageway.
+function supports(links){
+ const cells=new Map(),key=(x,z)=>Math.floor(x/40)*4000+Math.floor(z/40)
+ for(const [i,l] of links.entries())for(const p of l.pts){
+  const k=key(p.x,p.z)
+  if(!cells.has(k))cells.set(k,[])
+  cells.get(k).push({i,p,w:types[l.type].width/2})
+ }
+ return (p,id,w)=>{
+  const k=key(p.x,p.z)
+  for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)for(const q of cells.get(k+x*4000+z)||[]){
+   if(q.i!==id&&q.p.y<p.y&&q.p.y>p.raw-1&&distance(q.p,p)<q.w+w*.55+4)return false
+  }
+  return true
+ }
+}
+function tunnelMouth(buf,p,w){
+ const rise=5.3
+ buf.quad(offset(p,-w),offset(p,w),offset(p,w,rise),offset(p,-w,rise),'#19252b')
+ buf.quad(offset(p,-w,rise),offset(p,w,rise),offset(p,w,rise+.68),offset(p,-w,rise+.68),'#9aadae')
+ for(const sign of [-1,1]){
+  const x=sign*w
+  for(let i=0;i<10;i++){
+   const h=i*.53
+   buf.quad(offset(p,x,h),offset(p,x-sign*.46,h),offset(p,x-sign*.46,h+.53),offset(p,x,h+.53),i%2?'#f0b949':'#53636b')
+  }
+ }
+}
+function streets(alignment,network,field,cutaway){
  const buf=batch()
  const {links,joins}=junctions(alignment,network)
+ const safePier=links.some(l=>l.bridge>0)?supports(links):null
  for(const join of joins)patch(buf,join)
  links.forEach(({type,pts,head,tail},id)=>{
-  const kind=types[type],w=kind.width/2
+  const kind=links[id].kind||types[type],w=kind.width/2
+  const fill=links[id].structure==='fill'
+  const surfaces=kind===types[type]?sections[type]:[strips(kind,false,false),strips(kind,false,true),strips(kind,true,false)]
+  const single=kind===types[type]?oneWay[type]:oneWayBands(kind)
   const edge=network.edges[id]
   if(!head&&!alignment.smooth.has(edge.from))cap(buf,pts[0],-1,kind)
   if(!tail&&!alignment.smooth.has(edge.to))cap(buf,pts.at(-1),1,kind)
@@ -175,8 +208,14 @@ function streets(alignment,network,field){
   for(let j=1;j<pts.length;j++){
    const a=pts[j-1],b=pts[j],mid=(a.d+b.d)/2
    const zebra=(j===1&&b.crossing)||(j===pts.length-1&&a.crossing)
-   const bridge=a.wet||b.wet
-   const bands=(edge.one&&!zebra?oneWay:sections)[type][zebra?2:Math.floor(mid/4)%2]
+   const buried=a.tunnel||b.tunnel
+   const bridge=!buried&&!fill&&(a.wet||b.wet||a.elevated||b.elevated)
+   if(buried){
+    if(!!a.tunnel!==!!b.tunnel)tunnelMouth(buf,a.tunnel?a:b,w)
+    band(cutaway,a,b,-w,w,.56,'#328da6')
+    if(Math.floor(mid/6)%2)band(cutaway,a,b,-.35,.35,.8,'#bffaff')
+   }
+   const bands=(edge.one&&!zebra?single:surfaces)[zebra?2:Math.floor(mid/4)%2]
    let prev=bands[0].y
    for(const {l,r,y,color} of bands){
     const la=lateral(a,l),lb=lateral(b,l)
@@ -188,12 +227,21 @@ function streets(alignment,network,field){
      if(b.crossing||j===pts.length-1)buf.quad(offset(b,lb),offset(b,lb,y),offset(b,lateral(b,r),y),offset(b,lateral(b,r)),wall)
     }
    }
-   if(bridge&&a.d-lastPier>=44){pier(buf,a,w);lastPier=a.d}
+   if(bridge){
+    band(buf,a,b,-w,w,-1.16,'#53656a')
+    if(a.y-a.raw>=3&&a.d-lastPier>=37&&safePier?.(a,id,w)){pier(buf,a,w);lastPier=a.d}
+   }
    for(const sign of [-1,1]){
     const l=w*sign
     if(bridge){
      buf.quad(offset(a,l,-1.2),offset(a,l,.9),offset(b,l,.9),offset(b,l,-1.2),'#8a999d')
      band(buf,a,b,l,l-sign*.32,.92,'#eef0e9')
+    }else if(buried){
+     buf.quad(offset(a,l),offset(b,l),offset(b,l,5.4),offset(a,l,5.4),'#556368')
+     band(buf,a,b,l,l-sign*.18,4.7,'#ffc864')
+    }else if(fill&&(a.elevated||b.elevated)){
+     const toe=p=>offset(p,l+sign*Math.max(0,p.y-p.raw)*1.25,p.raw-p.y-.48)
+     buf.quad(offset(a,l,.12),offset(b,l,.12),toe(b),toe(a),'#859957')
     }else{
      const toe=p=>{const [x,,z]=offset(p,lateral(p,l))
       return [x,Math.min(p.y-.15,field.sample(x/1000,z/1000)*1000-.08),z]}
@@ -217,9 +265,14 @@ function parcels(lots,field){
 }
 export function renderNetwork(samples,network,lots,field,alignment=alignRoads(samples,network)){
  const root=new T.Group()
- const roads=streets(alignment,network,field),plots=parcels(lots,field)
+ const tunnel=batch()
+ const roads=streets(alignment,network,field,tunnel),plots=parcels(lots,field)
+ const underground=tunnel.mesh(.72,0,true)
+ underground.name='Tuyến ngầm';underground.visible=false
  root.add(roads,plots)
- return {root,plots}
+ if(underground.geometry.attributes.position.count)root.add(underground)
+ else dispose(underground)
+ return {root,plots,underground}
 }
 export function preview(plan,field,anchors,dist,mode){
  const color=plan?.error?'#ff6059':mode==='delete'?'#ff9855':'#3ff5b2'
@@ -261,7 +314,7 @@ export function preview(plan,field,anchors,dist,mode){
   }
  }
  for(const p of anchors){
-  const h=Math.max(0,field.sample(p.x/1000,p.z/1000)*1000)+1
+  const h=Math.max(0,field.sample(p.x/1000,p.z/1000)*1000)+(p.h||0)+1
   circle(buf,p.x,p.z,h,radius*1.32,'#f9ffff')
   circle(buf,p.x,p.z,h+.1,radius,color)
  }

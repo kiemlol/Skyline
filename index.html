@@ -157,6 +157,7 @@
  <button id="signalMode" data-reg="signal">Đèn</button>
  <button data-reg="yield">Nhường</button>
  <button data-reg="circle">Vòng xuyến</button>
+ <button data-reg="slip">Rẽ phải</button>
  <button data-reg="turn">Quay đầu</button>
  <button data-reg="one">Một chiều</button>
  <button id="regUndo" title="Hoàn tác"><i data-lucide="undo-2"></i></button>
@@ -171,12 +172,37 @@
 <button id="forwardRoad" title="Làm lại"><i data-lucide="redo-2"></i></button>
 <button id="exitRoad" title="Đóng"><i data-lucide="x"></i></button>
 </div></header>
+<div id="roadBar">
+<select id="roadSet" aria-label="Nhóm đường"><option>Đô thị</option><option>Một chiều</option><option>Vành đai</option><option>Cao tốc</option><option>Chuyên dụng</option></select>
+<select id="gradeMode" aria-label="Cao độ"><option value="flat">Mặt đất</option><option value="deck">Cầu vượt</option><option value="tunnel">Hầm</option><option value="fill">Đắp nền</option><option value="manual">Từng điểm</option></select>
+<button id="roadOptions" aria-expanded="false">Tùy chỉnh</button>
+</div>
+<div id="roadConfig" hidden>
+<label><input id="edgeSnap" type="checkbox"> Căn mép</label>
+<label><input id="xray" type="checkbox"> Hiện hầm</label>
+<label><input id="walk" type="checkbox"> Vỉa hè</label>
+<label><input id="median" type="checkbox"> Dải giữa</label>
+<label><input id="lights" type="checkbox"> Đèn đường</label>
+<label><input id="treesRoad" type="checkbox"> Cây xanh</label>
+<label><input id="parking" type="checkbox"> Đỗ xe</label>
+<button id="defaultStreet">Mặc định</button>
+</div>
+<label id="heightRow" hidden><span>Cao độ</span><input id="heightRoad" type="range" min="-30" max="30" step="1" value="10"><output id="elevation"></output></label>
+<label id="parallelRow" hidden>Hai tim đường <input type="range" id="gapRoad" max="150" step="1"><output id="gapLabel"></output><input type="checkbox" id="flipRoad"> Đảo bên</label>
 <div id="kinds"></div>
+<label id="junctionRow" hidden>Chọn kiểu nút <select id="junctionRule"><option value="signal">Đèn tín hiệu</option><option value="circle">Vòng xuyến</option><option value="slip">Rẽ phải liên tục</option><option value="yield">Nhường đường</option><option value="turn">Quay đầu</option><option value="auto">Tự động</option></select></label>
 <div id="modes">
 <button data-tool="straight"><i data-lucide="move-horizontal"></i>Thẳng</button>
 <button data-tool="curve"><i data-lucide="spline"></i>Cong</button>
 <button data-tool="blocks"><i data-lucide="grid-2x2"></i>Bàn cờ</button>
 <button data-tool="upgrade"><i data-lucide="arrow-up-from-line"></i>Nâng cấp</button>
+<button data-tool="cubic">Cong kép</button>
+<button data-tool="stroke">Vẽ tay</button>
+<button data-tool="parallel">Song song</button>
+<button data-tool="junction">Nút giao</button>
+<button data-tool="move">Dời nút</button>
+<button data-tool="split">Chia đoạn</button>
+<button data-tool="merge">Gộp đoạn</button>
 <button data-tool="delete"><i data-lucide="trash-2"></i>Phá dỡ</button>
 </div>
 <div id="roadLine"><span id="roadHelp"></span><button id="discard">Hủy</button><button id="confirmRoad">Xây</button></div>
@@ -251,6 +277,10 @@
 <details><summary>Giao thông</summary>
 <p>Chọn Xây đường hoặc nhấn B, chọn loại đường và cách vẽ. Bấm điểm đầu, điểm cuối rồi nhấn Xây hoặc Enter. Kéo để di chuyển bản đồ. Bấm Esc để hủy bản vẽ. Phím Ctrl Z và Ctrl Y hoàn tác và làm lại trong công cụ đang mở.</p>
 <p>Đường cong dùng ba điểm gồm đầu, điểm điều khiển và cuối. Bàn cờ dùng hai điểm xác định cạnh, điểm thứ ba định chiều sâu. Vẽ từ bờ sang bờ để tạo cầu. Đầu cầu phải có đủ đất cho đường dẫn.</p>
+<p>Cong kép dùng hai tay nắm giữa điểm đầu và điểm cuối. Vẽ tay bằng cách giữ và kéo. Song song tạo hai tuyến với khoảng cách và phía đặt do bạn chọn. Dùng Dời nút để kéo cả giao lộ. Chia đoạn tạo nút mới. Gộp đoạn bỏ nút giữa hai đoạn gần thẳng hàng có cùng mặt cắt.</p>
+<p>Chọn nhóm đường ở góc trái rồi vuốt ngang để xem các mẫu. Đường một chiều chạy theo hướng vẽ. Mở Tùy chỉnh để đổi vỉa hè, cây, đèn, dải phân cách và chỗ đỗ. Bật Căn mép để đặt tuyến cạnh đường cũ.</p>
+<p>Thử vẽ tuyến Dân cư dài 400 m ở chế độ Cầu vượt +10 m, cắt ngang một con đường ở giữa. Game tự tạo hai dốc dẫn. Muốn tự làm dốc, chọn Từng điểm rồi chỉnh cao độ trước mỗi lần chạm. Hai tầng cần cách nhau tối thiểu 6 m. Bật Hiện hầm trong Tùy chỉnh để xem tuyến ngầm.</p>
+<p>Trong Nút giao, chọn cách điều tiết rồi chạm giữa giao lộ để áp dụng ngay. Vòng xuyến tự chọn một hoặc hai làn theo khoảng trống. Dùng Hoàn tác để trở về thiết lập trước.</p>
 <p>Nam châm bật bắt dính nút, cạnh và góc 45°. Biểu tượng thửa đất hiện các ô 8 m để chuẩn bị quy hoạch. Chọn loại đường rồi Nâng cấp để đổi mặt cắt. Phá dỡ tác động tới đoạn giữa hai nút.</p>
 <p>Mở ngân sách để đổi chế độ, xem bảo trì và tải bản lưu. Hai chế độ có bản lưu riêng. Ctrl S lưu toàn thành phố.</p></details>
 <label>Di chuyển <b>Kéo chuột trái · WASD</b></label>

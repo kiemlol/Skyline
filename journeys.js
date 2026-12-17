@@ -300,7 +300,8 @@ export class Journeys{
    if(!origin)return this.block(v,true)
   }
   const wide=v.width>2.12
-  const path=this.map.route(origin,dest,wide)||(moving&&this.map.route({...origin,direction:0},dest,wide))
+  const bus=v.kind==='bus'||v.special==='school'
+  const path=this.map.route(origin,dest,wide,bus)||(moving&&this.map.route({...origin,direction:0},dest,wide,bus))
   if(!path)return this.block(v,moving)
   const first=path[0],last=path.at(-1)
   // Use different road positions for the door and the merge. On short

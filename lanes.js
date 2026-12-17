@@ -110,12 +110,15 @@ export function laneMap(city){
   const choice=city.controls?.[j.id]
   j.uturn=choice==='turn'||choice==='circle'
   j.radius=Math.min(5,...arms.map(a=>Math.min(a.cut*.55,a.w-a.kind.walk-.65)))
-  j.rule=choice==='turn'?'signal':(choice==='circle'&&j.radius<2)?'yield':choice||(arms.length>3||major.w>=10?'signal':'yield')
+  j.rings=choice==='circle'&&arms.every(a=>a.kind.lanes>=4&&a.cut>10)&&j.radius>=3?2:1
+  j.slip=choice==='slip'
+  j.rule=choice==='turn'||j.slip?'signal':(choice==='circle'&&j.radius<2)?'yield':choice||(arms.length>3||major.w>=10?'signal':'yield')
  }
  for(const [i,l] of links.entries()){
-  const e=city.network.edges[i],k=types[l.type],one=city.roads[i].one||0,half=k.width/2-k.walk
+  const e=city.network.edges[i],k=l.kind||types[l.type],one=e.one,half=k.width/2-k.walk
   Object.assign(l,{id:i,kind:k,half,one,len:l.pts.at(-1).d-l.pts[0].d,step:half*2/k.lanes,
    lanes:one?k.lanes:Math.ceil(k.lanes/2),arcs:[],a:byId.get(e.from),b:byId.get(e.to),load:0})
+  if(k.active)continue
   for(const sign of [1,-1]){
    if(one&&one!==sign)continue
    const from=sign>0?l.a:l.b,to=sign>0?l.b:l.a
@@ -147,6 +150,8 @@ export function laneMap(city){
  for(const a of arcs)adj.push(out[a.to.index].filter(b=>allowed(a,b)).map(b=>[b.id,0,a.id,penalty(a,b)]))
  // Heavy vehicles need a legal detour when a narrow alley is the fastest path.
  // Rows are shared so both graphs use the same live traffic costs.
+ const busAdj=links.some(l=>l.kind.bus)?adj.map(rows=>rows.filter(([id])=>arcs[id].link.type!==0)):null
+ if(busAdj)for(let i=0;i<adj.length;i++)adj[i]=adj[i].filter(([id])=>!arcs[id].link.kind.bus)
  const wideAdj=links.some(l=>l.type===0)?adj.map(rows=>rows.filter(([id])=>arcs[id].link.type!==0)):null
  const cache=new Map(),jobs=new Set()
  let worker,epoch=0
@@ -157,13 +162,13 @@ export function laneMap(city){
  }
  function refresh(){
   for(const l of links)l.seconds=3.6/l.kind.speed*(1+Math.min(1,l.load)*1.5)
-  for(const list of adj)for(const row of list){
+  for(const list of (busAdj?adj.concat(busAdj):adj))for(const row of list){
    const b=arcs[row[0]]
    row[1]=b.len*b.link.seconds+(b.to.rule==='signal'?4:b.to.links.length>2?2:.15)+row[3]
   }
   epoch++
   if(worker){
-   if(wideAdj)for(const key of cache.keys())if(key<0)cache.delete(key)
+   if(wideAdj||busAdj)for(const key of cache.keys())if(key<0)cache.delete(key)
    const starts=[...jobs].slice(-Math.min(128,limit))
    jobs.clear()
    worker.postMessage({adj,starts,epoch})
@@ -180,12 +185,13 @@ export function laneMap(city){
    worker.postMessage({adj,starts:arcs.slice(0,Math.min(100,limit)).map(a=>a.id),epoch})
   }catch{worker=null}
  }
- function route(origin,dest,wide=false){
+ function route(origin,dest,wide=false,bus=false){
   if(!origin||!dest)return null
   const first=links[origin.edge],last=links[dest.edge]
   if(!first||!last||first.component!==last.component)return null
   if(wide&&(first.type===0||last.type===0))return null
-  const restricted=wide&&wideAdj
+  if(!bus&&(first.kind.bus||last.kind.bus))return null
+  const restricted=bus&&busAdj||wide&&wideAdj
   let best=Infinity,choice
   for(const a of first.arcs){
    if(origin.direction&&a.sign!==origin.direction)continue
@@ -195,7 +201,7 @@ export function laneMap(city){
     const end=b.sign>0?dest.d:b.len-dest.d
     if(a===b&&end>start+.2)return [{a,start,end}]
     if(worker&&!restricted)jobs.add(a.id)
-    const key=restricted?-1-a.id:a.id
+    const key=restricted?-1-a.id-(bus&&busAdj?arcs.length:0):a.id
     if(!cache.has(key))cacheTree(key,tree(restricted||adj,a.id))
     const {costs,prev}=cache.get(key)
     for(const prevArc of incoming[b.from.index]){
@@ -222,7 +228,7 @@ export function connector(a,lane,b,nextLane,radius=5.6){
  const p=place(a,a.len,lane),q=place(b,0,nextLane),n=a.to
  const pts=[p],span=distance(p,q)
  if(n.rule==='circle'){
-  const r=n.radius+1.36
+  const r=n.radius+1.36+(n.rings===2&&lane>0?2.9:0)
   const alpha=Math.atan2(p.z-n.z,p.x-n.x),beta=Math.atan2(q.z-n.z,q.x-n.x)
   const sweep=(alpha-beta+Math.PI*2)%(Math.PI*2)
   const steps=Math.max(4,Math.ceil(sweep*5))
@@ -231,7 +237,7 @@ export function connector(a,lane,b,nextLane,radius=5.6){
    pts.push({x:n.x+Math.cos(ang)*r,z:n.z+Math.sin(ang)*r,y:p.y+(q.y-p.y)*i/steps})
   }
  }else if(span>.18){
-  const h=span*(a.link===b.link?.68:clamp(.36+(radius-3)*.015,.34,.51))
+  const h=span*(n.slip&&turnAt(a,b)>0?.32:a.link===b.link?.68:clamp(.36+(radius-3)*.015,.34,.51))
   for(let i=1;i<9;i++){
    const t=i/9,u=1-t,f=t*t*(3-2*t)
    pts.push({x:p.x+(q.x-p.x)*f+3*t*u*h*(u*Math.sin(p.yaw)-t*Math.sin(q.yaw)),
