@@ -55,7 +55,7 @@ export class District{
   return best
  }
  nearby(x,z,padding){
-  if(!this.count&&!this.facilities?.length)return false
+  if(!this.count&&!this.parking&&!this.facilities?.length)return false
   return this.around(x,z,padding+5.7,p=>!!p.zone||!!p.facility)
  }
  serialize(){

@@ -1,6 +1,19 @@
-# Đà Nẵng • Giai đoạn 6
+# Đà Nẵng • Giai đoạn 6.5
 
 Bản đồ địa hình 3D, cải tạo đất và xây dựng mạng đường. Không có đường hoặc nhà dựng sẵn khi bắt đầu thành phố mới. Tệp Song-Han.json cung cấp một ví dụ độc lập.
+
+## Bản 14 • Sinh hoạt đô thị
+
+Mở **Khu mẫu → Nhịp sống** để thử nhanh. Thay đổi trong khu mẫu chỉ dùng cho phiên chơi hiện tại. Khi chơi thành phố riêng, hệ thống lưu cả tuyến buýt, chỗ đỗ và các hộ dân.
+
+1. **Lái xe**. Xe máy, ô tô, xe tải và xe buýt có gia tốc, khoảng bám đuôi và bán kính cua riêng. Xe báo rẽ trước khi đổi làn và kiểm tra khoảng trống phía sau.
+2. **Đỗ xe**. Chọn bãi ngoài trời 16 chỗ, nhà xe 48 chỗ hoặc hầm 32 chỗ rồi chạm cạnh đường. Xe có thể đặt chỗ ở ven đường hoặc trong bãi, đi bộ tới đích rồi trở lại lấy xe. Việc xếp xe bên trong nhà và hầm được tính theo sức chứa.
+3. **Mật độ**. Chạm một đoạn để xem nguyên nhân chậm. Thời lượng đèn xanh điều chỉnh theo hàng chờ sau mỗi chu kỳ. Xe có thể đổi lộ trình nếu bị kẹt lâu và còn hướng hợp lệ.
+4. **Ứng cứu**. Chạm nhãn sự cố để theo dõi. Đội cứu hỏa kéo vòi, nhân viên y tế dùng cáng và công an đặt cọc cảnh báo. Xe gặp nạn chắn làn tới khi xử lý hoặc tối đa 60 giây mô phỏng. Cháy quá 100 giây gây hư hại và quá 180 giây có thể làm công trình sập. Sau khi dập, thời gian sửa chữa tương ứng là 90 hoặc 180 giây.
+5. **Hộ gia đình**. Chạm gần nhà hoặc chọn hộ tiếp theo để xem thành viên, số dư, chi phí và phương tiện. Hộ có thể kết hôn, sinh con, chuyển nhà và mua xe. Tuổi tăng sau mỗi 12 ngày trong trò chơi.
+6. **Xe buýt**. Dùng trạm có sẵn hoặc đặt trạm và bến. Chọn **Vẽ tuyến**, chạm lần lượt 2–8 trạm rồi **Lưu tuyến**. Chạm các mức vé, giãn cách và sức chứa để thay đổi cho toàn mạng. Khách đổi tối đa một tuyến mỗi chiều. Tuyến tự tạo ngừng xuất bến từ 19 giờ đến 5 giờ 30.
+7. **Đường phố**. Phóng gần để thấy nhà chờ, biển đỗ xe, vạch phân ô, mái hiên cửa hàng và hàng hóa trước xưởng.
+8. **Hiệu năng**. Tái sử dụng điểm tiếp cận, giới hạn tìm xe phía trước và giữ cơ chế định tuyến bằng Web Worker cùng mô hình đơn giản khi nhìn xa. Chạy `npm test` và `npm run test:scale`. Bài thử quy mô tăng số người trong các nhà hiện có ở Sông Hàn lên 20.000, 50.000 và 100.000. Tối đa 40.000 hồ sơ cá nhân được mô phỏng chi tiết. Phần còn lại tính theo tỷ lệ. Bài thử Node không đo FPS đồ họa.
 
 ## Bản 13 • Ứng cứu và chuyển làn
 
@@ -57,7 +70,7 @@ Chọn **Khu mẫu** để xem hai bờ sông Hàn, rồi mở **Nhịp sống**
 2. **Phương tiện**. Thư viện Blender và Three.js gồm 15 xe máy, 15 ô tô, 8 SUV và bán tải, 4 taxi, 8 xe tải, 5 xe container, 5 xe buýt. Bánh xe, xi nhan và đèn phanh dùng chuyển động theo xe. Đèn pha bật theo giờ mô phỏng. Ánh sáng toàn cảnh vẫn do người chơi chọn.
 3. **Di chuyển**. Xe chạy bên phải, bám cao độ và đoạn cong. Lựa chọn lộ trình tính đến tốc độ, đèn và mức đông. Gần giao lộ xe chọn làn theo hướng rẽ, giảm tốc và nhường đường. Khi đường thay đổi, các chuyến còn tìm được điểm vào và đích sẽ tính lại lộ trình. Chuyến mất kết nối sẽ chờ và thử lại, giữ nguyên hàng trên xe. Khôi phục đường hoặc hoàn tác để nối lại tuyến. Điểm đến bị phá dỡ có thể khiến chuyến phải chờ vô thời hạn.
 4. **Điều tiết**. Chọn Đèn, Nhường, Vòng xuyến hoặc Quay đầu rồi chạm nút giao. Chạm lại cùng công cụ để đưa nút về tự động. Quay đầu cho phép quay lại tại đèn khi cần đổi hướng, đặc biệt với địa chỉ nằm trên đường nhiều làn. Một chiều chuyển qua hướng vẽ, hướng ngược và hai chiều. Nút hoàn tác dùng chung lịch sử xây dựng. Đèn đường, mũi tên, biển báo, trạm dừng, mảng xanh và vị trí đỗ xe xuất hiện theo loại đường và khoảng trống.
-5. **Đi bộ**. Người đi bộ có thể theo vỉa hè qua nhiều đoạn đường và chờ đèn để sang đường tại vạch. Khi nhà và đích ở gần hai trạm cùng tuyến, cư dân có thể ra trạm, chờ xe, lên xe rồi đi bộ từ trạm cuối đến đích. Xe buýt đi lại giữa các cặp trạm tự sinh. Việc tự thiết kế tuyến và biểu đồ chạy xe dành cho giai đoạn giao thông công cộng.
+5. **Đi bộ**. Người đi bộ có thể theo vỉa hè qua nhiều đoạn đường và chờ đèn để sang đường tại vạch. Khi nhà và đích ở gần hai trạm cùng tuyến, cư dân có thể ra trạm, chờ xe, lên xe rồi đi bộ từ trạm cuối đến đích. Xe buýt đi lại giữa các cặp trạm tự sinh. Từ bản 14, người chơi cũng có thể tự nối các trạm.
 6. **Hàng hóa**. Xưởng sản xuất khi có người làm việc. Cửa hàng còn tối đa năm kiện sẽ yêu cầu tiếp hàng. Xe đến lấy 4 hoặc 8 kiện, giao tối đa hai điểm rồi về bãi. Kho xưởng chỉ trừ sau khi bốc xong. Kho cửa hàng chỉ tăng sau khi dỡ xong. Ùn tắc làm chậm tiếp hàng. Mô hình dùng hai cửa ngõ giả lập ở rìa tây và đông mạng đường. Bảng Hàng hóa theo dõi hàng giao, nhập, xuất, bán và số cửa hàng hết hàng.
 7. **Phân tích**. Mật độ tô năm màu theo tốc độ và chiều dài xe chiếm dụng. Bấm Đông nhất hoặc chạm một đoạn để xem số xe và tốc độ trung bình. Trong Xe cộ, chạm xe hoặc bấm Chọn xe để xem lộ trình và Theo xe. Kéo bản đồ để ngừng bám camera.
 8. **Hiệu năng**. Đổi Cài đặt → Chất lượng đồ họa. Game điều chỉnh độ phân giải, cây, tần suất và chi tiết xe, người theo mức chọn. Trình duyệt hỗ trợ Web Worker có thể tính bảng đường đi ở luồng nền. Trình duyệt còn lại tính trực tiếp. Game dùng một mẫu tối đa 40.000 hồ sơ cá nhân, 540 xe đang di chuyển và 370 người đi bộ, kèm mô phỏng đơn giản hơn khi nhìn xa. Các con số này không phải khảo sát thực tế của Đà Nẵng.

@@ -1,3 +1,5 @@
+import {urbanDefaults,accessNetwork,reserveBays,parkingFor,transitPlan,sendBuses} from './access.js'
+import {dynamics,safeSpeed,signals} from './driving.js'
 import {startChange,steer} from './steering.js'
 import {boundaries,intensity,regional} from './regional.js'
 import {connect,taxes} from './utilities.js'
@@ -40,6 +42,8 @@ export class Mobility extends Journeys{
    this.epoch=c.epoch;this.reset(c.mobility)
    this.households=new Map(c.mobility?.schema===2?c.mobility.homes:[])
    this.capacity=new Map()
+   this.urban=structuredClone(c.mobility?.urban||urbanDefaults())
+   this.accessRev=0;this.accessKey=-1
    this.nextRegional=-Infinity;this.departures=c.mobility?.departures||0;this.nextOrder=0;this.lightKey=null;civicInit(this)
   }
   const changed=this.network!==c.network
@@ -55,9 +59,9 @@ export class Mobility extends Journeys{
    // Stops are set back from intersections. The west and east perimeter
    // access points stand in for the regional freight network.
    const eligible=this.map.links.filter(l=>l.len>54&&l.type>0&&l.type!==4)
-   this.stops=eligible.filter(l=>l.id%5===1||l.type>=2).map(l=>({
+   this.autoStops=eligible.filter(l=>l.id%5===1||l.type>=2).map(l=>({
     edge:l.id,d:l.len*.38,side:1,bus:true,name:'Trạm xe buýt '+(l.id+1),id:'b'+l.a.id+'_'+l.b.id}))
-   for(const stop of this.stops)this.map.links[stop.edge].stop=stop
+
    const perimeter=this.map.links.filter(l=>l.len>30&&l.type!==4&&!l.pts.some(p=>p.wet)).sort((a,b)=>Math.min(a.a.x,a.b.x)-Math.min(b.a.x,b.b.x))
    this.gates=[]
    for(const [l,west] of [[perimeter[0],true],[perimeter.at(-1),false]])if(l){
@@ -76,7 +80,7 @@ export class Mobility extends Journeys{
    const model=modelFor(s),id=s.seed
    const margin=Math.min(l.len*.39,11.2)
    const d=clamp(nearestPoint(l,s).d,margin,l.len-margin)
-   const a={id,zone:s.zone,edge:l.id,d,side:s.front.side,name:model.name+' #'+(s.front.id+1),site:s,slots:0,floors:model.floors}
+   const a={id,running:s.inService,zone:s.zone,edge:l.id,d,side:s.front.side,name:model.name+' #'+(s.front.id+1),site:s,slots:0,floors:model.floors}
    if(l.type>=2&&!l.one)a.direction=a.side
    this.addresses.set(id,a);l.addresses.push(a)
    if(residential(s.zone))this.homes.push(a)
@@ -93,6 +97,9 @@ export class Mobility extends Journeys{
   }
   for(const k of this.stock.keys())if(!this.addresses.has(k))this.stock.delete(k)
   connect(this)
+  if(changed||this.accessKey!==this.accessRev){
+   accessNetwork(this);this.accessKey=this.accessRev
+  }
   this.refreshPlaces()
   this.population()
   if(fresh&&c.mobility?.schema===2){
@@ -152,11 +159,12 @@ export class Mobility extends Journeys{
   this.measure()
  }
  recount(){
+  reserveBays(this)
   this.reserved.clear();this.wanted.clear();this.bookings.clear()
   this.buyers=new Map()
   for(const v of this.tracks.values()){
    if(v.state==='done')continue
-   if(v.kind==='bus'){this.bookings.add(v.plan[0].id);continue}
+   if(v.kind==='bus'){if(!v.line)this.bookings.add(v.plan[0].id);continue}
    if(v.kind==='person'){
     const stop=v.plan.slice(v.stage).find(a=>a.task==='shop')
     if(stop)this.buyers.set(stop.id,(this.buyers.get(stop.id)||0)+1)
@@ -245,39 +253,46 @@ export class Mobility extends Journeys{
   const buy=p.shopDay!==this.day&&this.shops.length&&p.age>=13&&p.food<2&&p.cash>=35
   const afterWork=work&&buy&&p.id%3!==0
   const opening=[6.6,10.9,11.55,15.8,17.5,19][p.id%6]+(p.id%72)/60
-  if(!work&&!(buy&&h>=opening&&h<21))return
+  const leisure=!work&&h>=17&&p.age>=16&&p.cash>=55&&p.leisureDay!==this.day&&(p.id+this.day)%6===0
+  if(!leisure&&!work&&!(buy&&h>=opening&&h<21))return
   const dest=work?p.work:this.retail(home,p)
   if(!dest||dest.id===home.id)return
-  const purpose=work?'work':'shop',stops=[]
+  const purpose=work?'work':leisure?'leisure':'shop',stops=[]
   const meters=distance(home.point,dest.point)
   const foot=meters<255&&!!this.footpath(home,dest,325)
-  const hStop=this.map.links[home.edge].stop,dStop=this.map.links[dest.edge].stop
-  const transit=!foot&&hStop&&dStop&&hStop.mate===dStop.id&&this.footpath(home,hStop,200)&&this.footpath(dStop,dest,200)
-  if(transit){
-   stops.push({id:hStop.id,task:'board',walk:true},{id:dStop.id,task:'ride',walk:true},{id:dest.id,task:purpose,walk:true},
-    {id:dStop.id,task:'board',walk:true},{id:hStop.id,task:'ride',walk:true},{id:home.id,task:'home',walk:true})
-  }else{
-   if(!foot&&(this.homeDepartures.has(home.id)||this.map.links[home.edge].load>.75||!this.map.route(home,dest)||!this.map.route(dest,home)))return
-   stops.push({id:dest.id,task:purpose,walk:foot})
+  let bay,transit
+  if(!foot&&(this.urban.routes.length||this.map.links[home.edge].stop))transit=transitPlan(this,home,dest,purpose,p)
+  if(transit)stops.push(...transit)
+  else if(foot){
+   stops.push({id:dest.id,task:purpose,walk:true})
    if(afterWork){
     const s=this.retail(dest,p)
-    if(s&&s!==home&&(!foot&&this.map.route(dest,s)&&this.map.route(s,home)||foot&&this.footpath(dest,s,210)&&this.footpath(s,home,240))){
-     stops.push({id:s.id,task:'shop',walk:foot})
-    }
+    if(s&&s!==home&&this.footpath(dest,s,210)&&this.footpath(s,home,240))stops.push({id:s.id,task:'shop',walk:true})
    }
-   stops.push({id:home.id,task:'home',walk:foot})
+   stops.push({id:home.id,task:'home',walk:true})
+  }else{
+   if(this.dispatchCounts[0]>=this.target||this.homeDepartures.has(home.id)||this.map.links[home.edge].load>.75)return
+   bay=parkingFor(this,home,dest)
+   if(bay){
+    stops.push({id:bay.id,task:'park'},{id:dest.id,task:purpose,walk:true},{id:bay.id,task:'pickup',walk:true},{id:home.id,task:'home'})
+   }else{
+    if(this.footpath(home,dest,480))stops.push({id:dest.id,task:purpose,walk:true},{id:home.id,task:'home',walk:true})
+    else return
+   }
   }
-  const onFoot=foot||!!transit
+  const onFoot=!!stops[0].walk
   if(this.dispatchCounts[+onFoot]>=(onFoot?this.footTarget:this.target))return
   this.dispatchCounts[+onFoot]++
   if(work)p.workDay=this.day
+  if(leisure)p.leisureDay=this.day
   const store=stops.find(s=>s.task==='shop')
   if(store){
    p.shopDay=this.day
    this.buyers.set(store.id,(this.buyers.get(store.id)||0)+1)
   }
-  const model=p.id%10<6?p.id%15:15+(p.id>>>4)%27
-  return this.create(home,stops,model,p,'person',{shiftEnd:this.day+(p.shift+8)/24})
+  if(bay)this.occupied.set(bay.id,1+(this.occupied.get(bay.id)||0))
+  const model=p.vehicle===1?p.id%15:p.vehicle===2?15+(p.id>>>4)%23:38+p.id%4
+  return this.create(home,stops,model,p,'person',{bay:bay?.id,shiftEnd:this.day+(p.shift+8)/24})
  }
  dispatch(){
   this.recount()
@@ -289,6 +304,7 @@ export class Mobility extends Journeys{
    if(v.task==='study')this.desks.set(v.base,(this.desks.get(v.base)||0)+1)
    if(v.special==='school'&&v.state!=='done')this.shuttles.set(v.base,(this.shuttles.get(v.base)||0)+1)
   }
+  sendBuses(this)
   for(const [a,b] of this.lines){
    if(!this.bookings.has(b.id)&&!this.night&&this.pop)this.create(a,[{id:b.id,task:'bus'},{id:a.id,task:'bus'}],55+a.edge%5,null,'bus')
   }
@@ -327,7 +343,7 @@ export class Mobility extends Journeys{
   v.next=v.path[index+1]
   v.turning=v.next?turnAt(v.leg.a,v.next.a):0
   v.pos=place(v.leg.a,v.u,v.lane)
-  v.join=null;v.change=null;v.wait=0
+  v.join=null;v.change=null;v.intent=null;v.wait=0
  }
  // A responder stopped at the line can choose another legal exit without
  // resetting its current arc, position or the kerb manoeuvre at the destination.
@@ -357,9 +373,11 @@ export class Mobility extends Journeys{
   return true
  }
  measure(){
+  for(const l of this.map.links){l.waiting=0;l.blockedExit=false}
   const stats=this.map.links.map(()=>({n:0,speed:0,space:0}))
   for(const v of this.cars){
    const a=stats[v.leg.a.link.id]
+   if(v.speed<.55){v.leg.a.link.waiting++;if(v.wait>7&&v.next?.a.link.load>.67)v.leg.a.link.blockedExit=true}
    a.n++;a.space+=v.length+2;a.speed+=v.speed*3.6
   }
   let slow=0
@@ -370,7 +388,7 @@ export class Mobility extends Journeys{
    l.load=n?clamp(pressure*.92+.62*(1-l.mean/l.kind.speed)*Math.min(n/3,1),0,1):0
    if(l.load>.6)slow++
   }
-  this.slow=slow
+  this.slow=slow;signals(this)
  }
  advance(dt,coarse=false){
   this.sync()
@@ -435,7 +453,8 @@ export class Mobility extends Journeys{
    traffic.get(n).push({turning:v.turning,a:v.leg.a,clear:v.join&&v.progress>v.length+3,lane:v.next?laneFor(v.path,v.index+1,v.model):-1})
   }
   for(const v of this.cars){
-   queues[v.leg.a.id].push(v)
+   const queue=queues[v.leg.a.id]
+   queue.push(v);queue.longest=Math.max(queue.longest||0,v.length)
    if(v.join||v.passed)reserve(v)
    if(v.clearance>0){v.clearance-=dt;occupied.add(v.rear);busyMouths.add(v.rear.index*queues.length+v.leg.a.link.id)}
   }
@@ -462,6 +481,7 @@ export class Mobility extends Journeys{
   // Serve the longest waiting movement first at unsignalised junctions.
   for(const line of queues){
    line.sort((a,b)=>b.u-a.u)
+   for(const v of line)v.queueStart=v.u
    line.emergency=line.some(v=>v.urgent)
   }
   const candidates=[]
@@ -478,6 +498,13 @@ export class Mobility extends Journeys{
   }
   for(const line of queues)for(let i=0;i<line.length;i++){
    const v=line[i]
+   if(v.crash){
+    const call=this.city.services?.events.find(e=>e.id===v.crash)
+    if(call&&this.time-call.at<60){
+     v.leg.a.link.collision=true;v.speed=0;v.brake=true;continue
+    }
+    v.leg.a.link.collision=false;v.crash=null
+   }
    if(v.state==='leaving')continue
    const a=v.leg.a,n=a.to,l=a.link,left=v.leg.end-v.u
    if(v.join){
@@ -490,18 +517,20 @@ export class Mobility extends Journeys{
     continue
    }
    const next=v.next?.a,control=next&&n.links.length>=3
+   const driver=dynamics(v)
    let limit=l.kind.speed/3.6*v.cruise
    if(v.model>=42)limit*=.81
    if(v.urgent)limit*=1.2
    const behind=line.emergency&&!v.urgent&&line.find(o=>o.urgent&&o.u<v.u&&v.u-o.u<28&&inLane(o,a,v.lane))
    if(behind&&l.lanes===1)limit=Math.max(limit,l.kind.speed/3.6)
-   if(next&&left<22&&(v.turning||n.rule==='circle'))limit=Math.min(limit,4+left*.24)
+   if(next&&left<30&&(v.turning||n.rule==='circle'))limit=Math.min(limit,Math.max(3.2,5.4-driver.radius*.16)+left*.22)
    const ahead=place(a,Math.min(v.u+8,a.len),v.lane)
    if(Math.cos(ahead.yaw-v.pos.yaw)<.95)limit=Math.min(limit,5)
    let gap=Infinity,leader=null
    // Vehicles behind this one have not moved since the sort.
    for(let j=i-1;j>=0;j--){
     const o=line[j]
+    if(o.queueStart-v.u-(line.longest+v.length)/2>=gap)break
     if(o.u<=v.u||!inLane(o,a,v.targetLane)&&!inLane(o,a,v.lane))continue
     const room=o.u-v.u-(o.length+v.length)/2
     if(room<gap){leader=o;gap=room}
@@ -523,19 +552,25 @@ export class Mobility extends Journeys{
      }
     }else if(left<32+24*Math.abs(choice-desired)||!leader)choice=desired
     choice=v.lane+Math.sign(choice-v.lane)
-    if(choice!==v.lane&&gapAt(v,line,a,choice,v.u,6))startChange(v,choice,left)
+    if(choice!==v.lane&&gapAt(v,line,a,choice,v.u,6)){
+     if(v.intent!==choice){v.intent=choice;v.indicateAt=this.time}
+     else if(this.time-v.indicateAt>=.55&&!line.some(o=>o.u<v.u&&inLane(o,a,choice)&&v.u-o.u<(v.length+o.length)*.5+Math.max(6,o.speed*1.3))){
+      startChange(v,choice,left)
+      if(v.change)v.intent=null
+     }
+    }else v.intent=null
    }
    const laneDiff=v.targetLane-v.lane
-   v.turn=laneDiff?Math.sign(laneDiff):left<20?v.turning:0
+   v.turn=laneDiff?Math.sign(laneDiff):v.intent!=null?Math.sign(v.intent-v.lane):left<25?v.turning:0
 
-   if(leader)limit=Math.min(limit,Math.max(0,(gap-1.45)*.88+leader.speed*.52))
+   if(leader)limit=Math.min(limit,safeSpeed(gap,v.speed,leader.speed,driver))
    const stop=Math.min((v.leg.end-v.leg.start)*.62,3.8+v.length*.5)
    const red=control&&lightState(n,l.id,this.time)!=='green'&&n.rule==='signal'
    const stopAt=left-stop
    const gated=control&&!v.passed
    if(gated&&stopAt<(v.turning?3:13)&&!leader){
     if(stopAt<.75)v.wait+=dt
-    if(v.urgent&&!v.diverted&&v.wait>=25&&this.time>=(v.checkExit??0)&&
+    if(!v.diverted&&v.wait>=(v.urgent?20:46)&&this.time>=(v.checkExit??0)&&
        !gapAt(v,queues[next.id],next,laneFor(v.path,v.index+1,v.model),0,3)){
      v.checkExit=this.time+6
      if(this.divert(v,queues))continue
@@ -546,7 +581,7 @@ export class Mobility extends Journeys{
    if(gated)limit=Math.min(limit,Math.sqrt(6*Math.max(0,stopAt)))
    if(!next&&left<18)limit=Math.min(limit,Math.sqrt(5*left+17))
    v.brake=limit<v.speed-.32||limit<.5
-   v.speed=Math.max(0,v.speed+clamp(limit-v.speed,-6.6*dt,2.95*dt))
+   v.speed=Math.max(0,v.speed+clamp(limit-v.speed,-driver.brake*dt,driver.accel*dt))
    const ds=Math.max(0,Math.min(left,v.speed*dt,gap-1.05,gated?stopAt:Infinity))
    v.speed=ds/dt;v.u+=ds;v.distance+=ds
    steer(v,ds)
@@ -555,7 +590,7 @@ export class Mobility extends Journeys{
     if(!next){this.arrive(v);continue}
     const nextLane=laneFor(v.path,v.index+1,v.model)
     if(!gapAt(v,queues[next.id],next,nextLane,0,1.6)){v.speed=0;v.brake=true;continue}
-    v.join=connector(a,v.lane,next,nextLane)
+    v.join=connector(a,v.lane,next,nextLane,driver.radius)
     v.passed=false;v.progress=0;v.speed=clamp(v.speed,3,v.turning?6:12)
     if(v.join.length<.05)merge.call(this,v)
     else occupied.add(n)
@@ -568,7 +603,7 @@ export class Mobility extends Journeys{
    const opposing=n.rule==='signal'&&!v.turning&&traffic.has(n)&&traffic.get(n).every(other=>
      !other.turning&&(other.a===v.leg.a?lane!==other.lane||other.clear:
       Math.cos(v.leg.a.endYaw-other.a.endYaw)<-.985))
-   if(occupied.has(n)&&!opposing||entrants.has(next.id*10+lane)||!gapAt(v,queues[next.id],next,lane,0,3))continue
+   if(occupied.has(n)&&!opposing||entrants.has(next.id*10+lane)||!gapAt(v,queues[next.id],next,lane,0,Math.max(3,v.length*.5+1.5)))continue
    v.passed=true;reserve(v)
   }
   this.cars=this.cars.filter(v=>v.state==='drive'||v.state==='leaving')

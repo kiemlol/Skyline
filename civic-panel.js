@@ -186,7 +186,7 @@ export function civicPanel({city:c,flow,scene,cam,state,target,hit,notify,save,s
     const e=calls[index],d=m.addresses.get(e.site),unit=trips.find(t=>t.call===e.id)
     selectedCall=e.id
     const title=document.createElement('b'),detail=document.createElement('div')
-    title.textContent=caseNames[e.kind]+' · '+(d?.name||'Địa chỉ cũ')+' · '+Math.max(0,Math.round(m.time-e.at))+' s'
+    title.textContent=(e.crash?'Tai nạn':caseNames[e.kind])+' · '+(d?.name||'Địa chỉ cũ')+' · '+Math.max(0,Math.round(m.time-e.at))+' s'
     detail.append(title,document.createElement('br'),(unit?'Xe #'+unit.id+' · ':'')+responseStatus(m,e,unit))
     info.append(detail)
     control('Hiện trường',()=>selectCall(e))

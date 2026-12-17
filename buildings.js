@@ -121,7 +121,8 @@ export function cityModels(scene,field){
    const place=[cx,y,cz],height=m.height
    const tint=(.89+(s.seed%20)*.01)*(district.night?(s.power===false?.22:.84):1)
    add(base,place,angle,w,Math.max(.55,5.4*amp),d,1)
-   if(s.stage<5){
+   if(s.ruined)add(stepKits[s.ruined===2?1:3],place,angle,w,(s.ruined===2?1.7:height*.38)*vertical,d,.65)
+   else if(s.stage<5){
     const h=s.stage<3?1.9:height*(s.stage===3?.38:.72)
     add(stepKits[s.stage],place,angle,w,h*vertical,d,1)
    }else if(simple)add(lod,place,angle,w,height*vertical,d,tint)
@@ -134,7 +135,7 @@ export function cityModels(scene,field){
      add(house,[cx+local*Math.cos(angle),y,cz-local*Math.sin(angle)],angle,w/count/house.w,vertical,d/house.d,tint,detail)
     }
    }
-   if(!simple&&trees&&amp>.1&&s.stage===5){
+   if(!s.ruined&&!simple&&trees&&amp>.1&&s.stage===5){
     const length=s.d*8-d-1.8
     for(let back=3;back<length-1.7;back+=6)for(let off=-w*.5+2;off<w*.5-1;off+=6){
      const px=cx+s.nx*(d*.5+back)+s.nz*off,pz=cz+s.nz*(d*.5+back)-s.nx*off
@@ -142,7 +143,7 @@ export function cityModels(scene,field){
      add(garden,[px,field.sample(px/1000,pz/1000)*1000*amp-.12,pz],angle+px,size,size,size,.72+.32*size)
     }
    }
-   if(level===0&&amp>.1&&s.stage>=3&&r<1000){
+   if(!s.ruined&&level===0&&amp>.1&&s.stage>=3&&r<1000){
     // Project the roof outline onto the terrain in the sun direction.
     const reach=height*(s.stage<5?.27:.58)*(light?1.6:1)
     const dx=(light<0?1:-1)*reach,dz=reach*.6,points=[]

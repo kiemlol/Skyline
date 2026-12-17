@@ -1,5 +1,5 @@
 import {assets,school} from './civic-data.js'
-import {utilities,accounts,clamp} from './utilities.js'
+import {utilities,accounts,clamp,book} from './utilities.js'
 import {distance} from './roads.js'
 export const serviceNames={fire:'Xe cứu hỏa',police:'Xe tuần tra',ambulance:'Xe cứu thương',garbage:'Xe thu gom',school:'Xe đưa đón'}
 export const caseNames={fire:'Cháy',police:'Mất an ninh',ambulance:'Cần cấp cứu'}
@@ -187,7 +187,26 @@ function risks(m,s,dt){
   const b=choose(m.shops,8)||choose(houses,7)
   if(b)incident(m,'police',b)
  }
+ // One immobilised car remains in the lane queue until police arrive or it is towed.
+ if(s.pulse%60===0&&!s.events.some(e=>e.crash)){
+  for(const v of m.cars){
+   if(v.kind!=='person'||v.state!=='drive'||v.join||v.passed||v.speed<3||v.leg.a.link.count<4)continue
+   const a=v.leg.a.link.addresses.find(a=>distance(a.point,v.pos)<22)
+   if(!a)continue
+   const e=incident(m,'police',a)
+   if(e){e.crash=v.id;v.crash=e.id;v.leg.a.link.collision=true;break}
+  }
+ }
  for(const e of [...s.events]){
+  if(e.kind==='fire'&&m.time-e.at>100){
+   const level=m.time-e.at>180?2:1
+   const old=s.damage.find(d=>d[0]===e.site)
+   if(!old||old[2]<level){
+    book(s,'expense',level*25,m.city)
+    if(old)old[2]=level
+    else s.damage.push([e.site,m.time+90,level])
+   }
+  }
   if(e.kind!=='fire'||e.spread||m.time-e.at<54||s.events.length>50)continue
   if([...m.tracks.values()].some(v=>v.call===e.id&&v.state==='service'&&v.task==='rescue'))continue
   const src=m.addresses.get(e.site)
@@ -223,7 +242,7 @@ export function serve(m,v){
  const resolve=()=>{
   if(!event)return
   s.events=s.events.filter(e=>e!==event)
-  const label={fire:'Đã dập tắt',police:'Đã xử lý tin báo',ambulance:'Đã điều trị'}[event.kind]
+  const label=event.crash?'Đã xử lý tai nạn':{fire:'Đã dập tắt',police:'Đã xử lý tin báo',ambulance:'Đã điều trị'}[event.kind]
   m.cleared.push({id:event.id,site:event.site,label,until:m.time+8})
  }
  if(v.task==='study'){
@@ -253,10 +272,14 @@ export function serve(m,v){
   a.b.store+=v.cargo/1000;t.garbage+=v.cargo;v.cargo=0
  }else if(v.task==='rescue'){
   resolve();t.fires++;a.burning=false;v.urgent=false
-  a.site.inService=a.running=a.power&&a.water
+  const damage=s.damage?.find(d=>d[0]===a.id)
+  if(damage)damage[1]=m.time+90*damage[2]
+  a.site.inService=a.running=a.power&&a.water&&!damage
   m.record(v,'Đã dập tắt đám cháy')
  }else if(v.task==='patrol'){
-  resolve();t.arrests++;v.urgent=false;m.record(v,'Đã xử lý tin báo')
+  resolve();v.urgent=false
+  if(!event?.crash)t.arrests++
+  m.record(v,event?.crash?'Đã giải tỏa hiện trường':'Đã xử lý tin báo')
  }else if(v.task==='aid'){
   m.record(v,'Đã đón bệnh nhân')
  }else if(v.task==='admit'){

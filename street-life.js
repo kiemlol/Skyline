@@ -40,7 +40,7 @@ export function streetLife(root){
  const flow=batch(overlay,cube,new T.MeshBasicMaterial({transparent:true,opacity:.77,depthWrite:false}))
  const route=batch(overlay,cube,new T.MeshBasicMaterial({color:0xffffff,depthTest:false,depthWrite:false,transparent:true,opacity:.83}))
  const all=[box,post,tree,lamp,lit]
- let last='',signals=[],parked=[],prevMap,visible=[]
+ let last='',signals=[],prevMap,visible=[]
  const street=(p,yaw,x,y,z,w,h,d,c,rot=0,fn=box)=>{
   const [u,v]=local(p,yaw,x,z);fn(u,p.y+y,v,w,h,d,c,yaw+rot)
  }
@@ -158,14 +158,14 @@ export function streetLife(root){
   route.flush()
   for(const obj of overlay.children)if(!obj.material.depthTest)obj.renderOrder=80
  }
- let heatKey=''
+ let heatKey='',draftKey='',draftMap
  return function update(m,state,amp,heat,selected,detail){
   const {x,z,dist}=state,X=x*1000,Z=z*1000
   const radius=Math.max(135,dist*1500)
   const inRange=p=>Math.abs(p.x-X)<radius&&Math.abs(p.z-Z)<radius
-  const key=[Math.round(X/34),Math.round(Z/34),Math.ceil(dist*20),amp,detail].join(':')
+  const key=[Math.round(X/34),Math.round(Z/34),Math.ceil(dist*20),amp,detail,m.accessRev,m.revision,m.night].join(':')
   if(prevMap!==m.map||last!==key){
-   prevMap=m.map;last=key;visible=[];parked=[];signals=[];heatKey=''
+   prevMap=m.map;last=key;visible=[];signals=[];heatKey=''
    const surface=(l,d,off,walk=true)=>{
     const p=sample(l,d,off);p.y=(p.y+(walk?.31:.19))*amp+.092;return p
    }
@@ -215,13 +215,58 @@ export function streetLife(root){
       tree(q.x,q.y+3.05,q.z,2.6,3.26,2.63,leaf)
      }
     }
-    if(l.stop)stop(surface(l,l.stop.d,l.half+l.kind.walk*.63))
-    if(l.type>=2&&l.type!==4&&l.len>85&&!l.pts.some(p=>p.wet)){
-     for(const d of [24,30,36]){
-      if(l.stop&&Math.abs(d-l.stop.d)<6)continue
-      const p=surface(l,d,l.kind.width/2-1.12)
-      for(const side of [-1,1])street(p,p.yaw,0,.035,side*2.85,2,.025,.11,cream)
-      if(d!==30)parked.push({id:l.id*64+d,model:15+(l.id+d)%14,...p,distance:0})
+    for(const a of l.platforms||[]){
+     const p=surface(l,a.d,a.side*(l.half+l.kind.walk*.63))
+     if(a.side<0)p.yaw+=pi
+     stop(p)
+     if(a.kind==='terminal'){
+      street(p,p.yaw,-.22,3,0,3.2,.3,14,'#126160')
+      for(const i of [-1,1]){
+       street(p,p.yaw,-.57,1.5,i*6,.2,3,.2,silver)
+       street(p,p.yaw,-.15,.5,i*4.7,.62,.24,3,'#cf9362')
+       street(p,p.yaw,0,2.78,i*4,1,.11,3,cream,0,lamp)
+      }
+     }
+    }
+    for(const a of l.bays||[]){
+     if(a.kind==='curb'){
+      if(dist<.16&&detail>0&&inRange(a.point)){
+       const p=surface(l,a.d,a.side*(l.half+.25))
+       for(const i of [-1,1])street(p,p.yaw,0,.03,i*3,1.55,.025,.1,cream)
+      }
+      continue
+     }
+     const p=surface(l,a.d,a.side*(l.kind.width/2+8)),yaw=p.yaw+(a.side<0?pi:0)
+     const marker=surface(l,a.d,a.side*(l.half+.5))
+     street(marker,yaw,0,1.5,0,.12,3,.12,silver)
+     street(marker,yaw,0,2.65,0,.15,1.1,1.1,'#145ea0')
+     for(const z of [-.25,.25])street(marker,yaw,.1,2.8,z,.04,z>0?.36:.73,.1,cream)
+     for(const y of [2.7,3])street(marker,yaw,.1,y,0,.04,.09,.54,cream)
+     if(a.kind==='basement'){
+      street(marker,yaw,-1,1.4,3,.6,2.8,4.6,iron)
+      street(marker,yaw,-.55,2.82,3,1.6,.22,5,silver)
+      for(const i of [1,5])street(marker,yaw,-.5,1.36,i,.5,2.7,.35,gold)
+      continue
+     }
+     const levels=a.kind==='garage'?3:1
+     for(let i=0;i<levels;i++){
+      const h=i*3.15
+      street(p,yaw,0,h,0,16,.36,20,'#555f65')
+      for(const side of [-1,1])for(let j=-4;j<=4;j++){
+       street(p,yaw,side*5,h+.2,j*2.4,5,.025,.1,cream)
+       if(levels>1&&i<2&&j%2===0)street(p,yaw,side*7.6,h+1.6,j*2.4,.45,3.2,.42,silver)
+      }
+      if(levels>1)for(const side of [-1,1])street(p,yaw,0,h+.5,side*9.8,16,.79,.25,'#8c9a9e')
+     }
+    }
+    if(detail>0)for(const a of l.addresses){
+     if(![4,5,6,8].includes(a.zone)||!inRange(a.point))continue
+     const p=surface(l,a.d,a.side*(l.kind.width/2+.88)),yaw=p.yaw+(a.side<0?pi:0)
+     if(a.zone===6){
+      for(let i=0;i<3;i++)street(p,yaw,0,.4,i*1.1,.88,.81,1,i?'#b68b62':'#987044')
+     }else{
+      for(let i=-3;i<=3;i++)street(p,yaw,0,2.96,i*.58,1.6,.22,.58,i%2?cream:'#ba533a')
+      if(m.night&&a.running)street(p,yaw,0,2.76,0,.21,.13,3.8,'#ffcd72',0,lamp)
      }
     }
    }
@@ -248,7 +293,26 @@ export function streetLife(root){
    }
    flow.flush()
   }
-  paths(selected,amp)
-  return parked
+  const draft=m.routeDraft?.join(',')||''
+  const keyRoute=draft+'|'+amp
+  if(draft){
+   if(keyRoute!==draftKey||draftMap!==m.map){
+    draftKey=keyRoute;draftMap=m.map
+    for(let i=1;i<m.routeDraft.length;i++){
+     const path=m.map.route(m.places.get(m.routeDraft[i-1]),m.places.get(m.routeDraft[i]),true)
+     if(!path)continue
+     let prev
+     for(const {a,start,end} of path){
+      for(let d=start;d<end+6;d+=6){
+       const q=place(a,Math.min(d,end),a.link.lanes-1)
+       if(prev)line(route,prev,q,1,1.85,'#ffce58',amp)
+       prev=q
+      }
+     }
+    }
+    route.flush()
+    for(const obj of overlay.children)if(!obj.material.depthTest)obj.renderOrder=80
+   }
+  }else{draftKey='';paths(selected,amp)}
  }
 }

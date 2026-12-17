@@ -1,3 +1,5 @@
+import {lifePanel} from './life-panel.js'
+import {congestion} from './driving.js'
 import {distantTraffic} from './traffic-lod.js'
 import {trafficPeriod,regionalName} from './regional.js'
 import {civicFleet} from './civic-fleet.js'
@@ -49,9 +51,11 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    const l=sim.map.links[0];fly(sample(l,l.len*.5),.18)
   }else notify('Xây đường và quy hoạch hoặc mở Khu mẫu')
  }
+ const life=lifePanel(sim,{fly,notify,save,personName,track(v){setMode(v.person?'people':'cars');inspect(v);follow=true}})
  function setMode(name){
+  life.reset(name)
   clear();mode=name
-  for(const b of $('flowTabs').children)b.setAttribute('aria-pressed',b.dataset.flow===name)
+  for(const b of panel.querySelectorAll('[data-flow]'))b.setAttribute('aria-pressed',b.dataset.flow===name)
   $('flowActions').hidden=name!=='rules'
   $('flowLegend').hidden=name!=='map'
   for(const b of panel.querySelectorAll('[data-reg]'))b.setAttribute('aria-pressed',b.dataset.reg===reg)
@@ -64,7 +68,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    sim.sync()
    if(state.dist>1&&sim.map.links.length)focus()
   }
-  clear();active=v;panel.hidden=!v;$('tripPin').hidden=true
+  clear();life.reset();active=v;panel.hidden=!v;$('tripPin').hidden=true
   document.body.classList.toggle('flowing',v)
   $('mobility').setAttribute('aria-expanded',v)
   if(v)setMode('cars')
@@ -73,7 +77,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
  $('flowExit').onclick=()=>open(false)
  $('mobility').onclick=()=>open(!active)
  $('flowFocus').onclick=()=>{follow=false;focus()}
- for(const b of $('flowTabs').children)b.onclick=()=>setMode(b.dataset.flow)
+ for(const b of panel.querySelectorAll('[data-flow]'))b.onclick=()=>setMode(b.dataset.flow)
  for(const b of panel.querySelectorAll('[data-reg]'))b.onclick=()=>{reg=b.dataset.reg;setMode('rules')}
  $('regUndo').onclick=()=>{undo(false);clear();sim.sync();updateUI()}
  function inspect(v){
@@ -181,6 +185,10 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   $('findBlocked').hidden=!blocked
   $('findBlocked').textContent='Chờ đường · '+blocked
   $('tripBack').hidden=$('nextTrip').hidden=!selected
+  const extra=['parking','homes','transit'].includes(mode)&&!!m.map.links.length
+  info.hidden=$('flowFoot').hidden=extra
+  $('lifePanel').hidden=!extra
+  if(extra)return life.render()
   let body,help,action
   if(!m.map.links.length){
    body=article('Chưa có đường','Xây đường, sau đó quy hoạch khu ở và nơi làm việc.')
@@ -191,8 +199,9 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    const who=v.kind==='regional'?regionalName(v):v.kind==='civic'?serviceNames[v.special]:mode==='people'&&p?personName(p.id)+' · '+p.age+' tuổi':fleetSpecs[v.model].name
    const speedText=waiting||finished||v.state==='queue'||v.state==='blocked'?status(v):v.walk?(v.state==='riding'?'Trên xe buýt':'Đi bộ'):speed(v)+' km/h'
    const where=waiting||finished?'Tại '+v.dest.name:v.origin.name+' → '+v.dest.name
-   body=article(who+' · '+speedText,where)
-   const labels={visit:'Ghé cửa hàng',exit:'Rời thành phố',study:'Đi học',collect:'Thu rác',unload:'Đổ rác',aid:'Đón',admit:'Điều trị',discharge:'Trả về',rescue:'Dập lửa',patrol:'Xử lý',load:'Lấy hàng',work:'Đi làm',shop:'Mua đồ',home:'Về nhà',return:'Về bãi',bus:'Trạm',board:'Ra trạm',ride:'Đi buýt',export:'Xuất hàng',drop:'Giao hàng'}
+   const bus=v.kind==='bus'?' · '+[...m.tracks.values()].filter(w=>w.boarded===v.id).length+'/'+m.urban.seats+' khách':''
+   body=article(who+bus+' · '+speedText,where)
+   const labels={park:'Đỗ xe',pickup:'Lấy xe',leisure:'Giải trí',visit:'Ghé cửa hàng',exit:'Rời thành phố',study:'Đi học',collect:'Thu rác',unload:'Đổ rác',aid:'Đón',admit:'Điều trị',discharge:'Trả về',rescue:'Dập lửa',patrol:'Xử lý',load:'Lấy hàng',work:'Đi làm',shop:'Mua đồ',home:'Về nhà',return:'Về bãi',bus:'Trạm',board:'Ra trạm',ride:'Đi buýt',export:'Xuất hàng',drop:'Giao hàng'}
    const preview=previewStage!==null&&m.places.get(v.plan[previewStage].id)
    const stops=$('tripStages')
    const key=[v.id,v.stage,finished,previewStage].join('/')
@@ -223,7 +232,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   }else if(mode==='map'){
    if(chosen)body=article(chosen.kind.name+' · '+classes[band(chosen)],'Đoạn '+(chosen.id+1)+' · '+chosen.count+' xe · '+(chosen.count?Math.round(chosen.mean)+' km/h':'Chưa có xe'))
    else body=numbers(['Đoạn đường',m.map.links.length],['Đang ùn tắc',m.slow||0],['Xe đang chạy',m.cars.filter(v=>v.speed>.2).length])
-   help='Chạm vào một đoạn đường để xem tốc độ trung bình.';action='Đông nhất'
+   help=chosen?congestion(chosen):'Chạm vào một đoạn đường để xem tốc độ trung bình.';action='Đông nhất'
   }else if(mode==='people'){
    if(resident){
     const p=resident
@@ -263,6 +272,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   if(!active||!sim.map.links.length)return
   const h=hit(e);if(!h)return
   const p={x:h.x*1000,z:h.z*1000}
+  if(life.handle(p))return
   if(mode==='rules'){
    if(reg==='one'){
     const l=nearest(p)
@@ -322,7 +332,7 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   if(pending>=(coarse?.085:.03)||!dt||!city.rate||city.epoch!==sim.epoch||city.network!==sim.network){
    sim.advance(city.rate?pending/city.rate:0,coarse);pending=0
   }
-  if(sim.epoch!==lastEpoch){lastEpoch=sim.epoch;clear()}
+  if(sim.epoch!==lastEpoch){lastEpoch=sim.epoch;clear();life.reset(active?mode:null)}
   if(active)updateUI()
   if(follow&&selected){
    const pad=target.dist*(innerHeight<900?.115:.06)
@@ -341,6 +351,23 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
     pin.textContent=preview?preview.name:status(selected)
    }
   }
+  const pins=$('accessPins')
+  let num=0
+  if(active&&cam&&!hidden&&state.dist<1.5&&['transit','parking'].includes(mode)){
+   const list=mode==='transit'?sim.stops:sim.parks.filter(a=>a.capacity>1)
+   for(const a of list){
+    const p=a.point
+    const q=new T.Vector3(p.x*.001,(worldY(p)+1.7)*.001,p.z*.001).project(cam)
+    if(q.z<0||q.z>1||Math.abs(q.x)>1||Math.abs(q.y)>1)continue
+    const pin=pins.children[num++]||pins.appendChild(document.createElement('span'))
+    const order=sim.routeDraft.indexOf(a.id)
+    pin.style.left=(q.x+1)*50+'%';pin.style.top=(1-q.y)*50+'%'
+    pin.className=order>=0?'draft':''
+    const text=order>=0?String(order+1):a.bus?'B':'P '+(a.capacity-(sim.occupied.get(a.id)||0))
+    if(pin.textContent!==text)pin.textContent=text
+   }
+  }
+  while(pins.childElementCount>num)pins.lastChild.remove()
   const heat=active&&mode==='map',q=+$('quality').value
   const show=sim.map.links.length&&!hidden&&(state.dist<12)
   if(!show){
@@ -350,11 +377,11 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
   }
   if(!root.parent)scene.add(root)
   const frame=Math.floor(sim.time*[12,20,30][q])
-  const k=[frame,city.rev,state.dist.toFixed(4),Math.round(state.x*100),Math.round(state.z*100),amp,heat,selected?.id,q].join('/')
+  const k=[frame,city.rev,state.dist.toFixed(4),Math.round(state.x*100),Math.round(state.z*100),amp,heat,selected?.id,q,sim.routeDraft?.join()].join('/')
   if(k===lastDraw)return false
   lastDraw=k
   const detail=Math.min(q,state.dist<.16?2:state.dist<.43?1:0)
-  const parked=street(sim,state,amp,heat,selected,detail)
+  street(sim,state,amp,heat,selected,detail)
   const cars=[],walk=[],publicCars=[],focus=center()
   const far=state.dist>[.44,.67,.94][q],simpleWalk=state.dist>[.20,.34,.48][q]
   const dots=[],range=Math.max(120,state.dist*1000*Math.max(1.35,innerWidth/innerHeight))
@@ -363,8 +390,18 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
    if(distance(p,focus)<=range)dots.push({id:v.id,model:v.model,special:v.special,pos:p,width:v.width,length:v.length,x:p.x,y:worldY(p)+(heat?.95:0),z:p.z})
   }
   if(!heat){
-   const used=new Set()
+   const used=new Set(),slots=new Map()
    if(!far)for(const v of sim.tracks.values()){
+    if(v.parked&&v.walk&&distance(v.parked,focus)<range){
+     const a=sim.places.get(v.bay)
+     if(a?.kind==='curb')cars.push({...v.parked,id:v.id,model:v.model,y:worldY(v.parked),distance:0})
+     if(a?.kind==='lot'){
+      const index=slots.get(a.id)||0,l=sim.map.links[a.edge]
+      slots.set(a.id,index+1)
+      const p=sample(l,a.d+(index%8-3.5)*2.4,a.side*(l.kind.width/2+(index<8?3:13)))
+      cars.push({...p,id:v.id,model:v.model,y:worldY(p)+.35,yaw:p.yaw+a.side*Math.PI/2,distance:0})
+     }
+    }
     if(v.walk||v.state==='done')continue
     if(!v.special&&!['drive','leaving','parking'].includes(v.state)&&v!==selected){
      const id=Math.round(v.pos.x/3)+'/'+Math.round(v.pos.z/3)
@@ -388,7 +425,6 @@ export function transport({city,scene,cam,state,target,hit,notify,save,undo,clos
     walk.push({id,age:w.age,x:p.x-Math.cos(p.yaw)*side,y:worldY(p)+.016,z:p.z+Math.sin(p.yaw)*side,
      yaw:p.yaw,distance:w.distance,waiting:w.waiting||w.state!=='walk'})
    }
-   if(!far)cars.push(...parked)
   }
   distant(dots,simpleWalk?walk:[],state.dist)
   civicVehicles(publicCars,sim.time);fleet(cars,detail);people(simpleWalk?[]:walk,detail)

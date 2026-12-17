@@ -276,3 +276,12 @@ body.flowing #notice{bottom:calc(var(--pad) + 305px)}
 #trafficShortcuts button b{color:var(--mint);font-variant-numeric:tabular-nums}
 #trafficShortcuts button:hover{background:#50e7bf29}
 @media(max-width:400px){#trafficShortcuts button{font-size:11px}#rush{font-size:10px}}
+
+#lifeTabs,.lifeRow{display:flex;gap:5px;margin:5px 0}
+#lifeTabs button,.lifeRow button{background:#ffffff0c;flex:1;min-width:0;padding:5px 3px;line-height:1.35;height:auto;min-height:32px;font-size:12px}
+#lifePanel{border-top:var(--line);padding-top:7px;font-size:12px;line-height:1.6;color:#deecec}
+#lifePanel b,.lifeHelp{color:var(--mint)}
+#lifePanel small{color:#b3c7c9;font-size:11px}
+#accessPins{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+#accessPins span{position:absolute;transform:translate(-50%,-105%);border-radius:9px;border:2px solid white;background:#135f87;color:white;font-weight:bold;font-size:12px;padding:4px;min-width:26px;text-align:center;box-shadow:0 2px 6px #0005}
+#accessPins .draft{background:#ffc452;color:#172b2e}

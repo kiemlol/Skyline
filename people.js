@@ -9,6 +9,7 @@ const cloth=colors([0x207978,0xf6b647,0x497eb5,0xd45440,0xffeed4,0x55b99f,0xaede
 const trousers=colors([0x344967,0x302d39,0xb39470,0x446d8b,0x5b6255,0x294059,0x614645,0x3c3c46])
 const [white,cream,brown,black,straw,edge,ribbon,screen]=colors([0xf3eee5,0xe3c792,0x885232,0x242529,0xecc77c,0xad6539,0xbe423a,0x89e5ec])
 const tau=Math.PI*2
+const dutyColors={aid:white,rescue:new T.Color(0xd94520),patrol:new T.Color(0x39724d)}
 function hash(id){
  let x=Math.imul(id^(id>>>16),0x7feb352d)
  x=Math.imul(x^(x>>>15),0x846ca68b)
@@ -91,7 +92,7 @@ export function createPeople(group){
  }
  function draw(p,detail){
   const seed=hash(p.id+37),child=p.age<15,elder=p.age>64
-  const style=seed%15
+  const style=p.duty?5:seed%15
   const aoDai=!child&&(style===2||style===10)
   const uniform=child||style===6
   const pack=uniform||style===8||style===1
@@ -101,11 +102,11 @@ export function createPeople(group){
   const longHair=aoDai||style===7||style===13
   const shorts=style===9||style===1
   const suit=style===12
-  const top=uniform?white:suit?trousers[0]:cloth[seed>>>28]
-  const pants=aoDai?white:uniform?trousers[0]:trousers[(seed>>>6)&7]
+  const top=p.duty?dutyColors[p.duty]:uniform?white:suit?trousers[0]:cloth[seed>>>28]
+  const pants=p.duty?trousers[0]:aoDai?white:uniform?trousers[0]:trousers[(seed>>>6)&7]
   const shoes=seed&4?white:black
   const complexion=skin[(seed>>>16)%skin.length],locks=hair[elder?5+(seed&1):(seed>>>12)%5]
-  const accent=cloth[(seed>>>20)&15]
+  const accent=p.duty?(p.duty==='rescue'?straw:top):cloth[(seed>>>20)&15]
   const breadth=.92+((seed>>>9)&15)*.011
   scale=(.936+((seed>>>3)&31)*.004)*(child?.57+.026*Math.max(0,p.age):elder?.948:1)
   ox=p.x;oy=p.y;oz=p.z;ca=Math.cos(p.yaw)*scale;sa=Math.sin(p.yaw)*scale
@@ -121,6 +122,7 @@ export function createPeople(group){
   const waist=hip+.074
   const far=detail===0,near=detail===2
   piece(shade,black,0,.012,.006,.55,1,.49)
+  if(p.duty)piece(limb,p.duty==='aid'?ribbon:straw,dx,hip+.21,offset*.48,.415*breadth,.073,.29,pitch)
   piece(far?box:shirt,top,dx,hip+.26,offset*.48,.406*breadth,.592,.276,pitch)
   const headY=hip+.687,headZ=offset+.021
   if(far){

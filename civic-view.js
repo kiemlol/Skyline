@@ -1,3 +1,4 @@
+import {createPeople} from './people.js'
 import * as T from 'three'
 import {civicModel} from './civic-models.js'
 import {sample} from './lanes.js'
@@ -41,6 +42,7 @@ function line(fn,a,b,r,c){
 export function civicView(scene,m,state,cam,selectCall){
  const root=new T.Group(),buildings=new T.Group()
  root.name='Hạ tầng thành phố';root.scale.setScalar(.001);root.add(buildings)
+ const responders=createPeople(root),gear=batch(root,cube,solid,'Thiết bị cứu hộ')
  const overlay=batch(root,cube,basic),poles=batch(root,cube,solid),fire=batch(root,ball,flame,'Lửa')
  const spray=batch(root,cube,flame,'Vòi phun nước'),drops=batch(root,ball,flame,'Bọt nước')
  const smoke=batch(root,ball,new T.MeshBasicMaterial({transparent:true,opacity:.32,depthWrite:false}),'Khói')
@@ -127,7 +129,7 @@ export function civicView(scene,m,state,cam,selectCall){
    const a=m.addresses.get(e.site)
    if(!a||!near(a.site))continue
    if(e.kind==='fire')fires.push({site:a.site,e})
-   warnings.unshift({p:a.site,e,label:caseNames[e.kind],raised:8})
+   warnings.unshift({p:a.site,e,label:e.crash?'Tai nạn':caseNames[e.kind],raised:8})
   }
   overlay.flush();poles.flush()
  }
@@ -144,6 +146,32 @@ export function civicView(scene,m,state,cam,selectCall){
   for(const rotor of rotors)if(rotor)rotor.rotation.z=m.time*1.23
   const units=new Map()
   if(s.events.length)for(const car of m.tracks.values())if(car.call!=null&&car.state!=='done')units.set(car.call,car)
+  const crew=[],nozzles=new Map()
+  if(state.dist<.7)for(const car of units.values()){
+   if(car.state!=='service'||!['rescue','aid','patrol'].includes(car.task))continue
+   const q=car.pos,b=car.dest.site.front
+   const dx=b.x-q.x,dz=b.z-q.z,yaw=Math.atan2(dx,dz)
+   const t=Math.max(0,Math.min(1,(m.time-car.stopTime)/2.6,car.remaining/2.6))
+   const walk=.17+t*(car.task==='rescue'?.44:.75)
+   const x=q.x+dx*walk,z=q.z+dz*walk,y=(q.y+.19)*amp+.15
+   for(const sign of [-1,1]){
+    const side=sign*(car.task==='aid'?.63:1.1)
+    crew.push({id:car.id*2+sign,age:32,duty:car.task,x:x+side*Math.cos(yaw),z:z-side*Math.sin(yaw),y,
+     yaw:yaw+(car.remaining<2.6?Math.PI:0),waiting:t>=1,distance:walk*Math.hypot(dx,dz)})
+   }
+   if(car.task==='rescue'){
+    const end={x:crew.at(-1).x,y:y+1.04,z:crew.at(-1).z}
+    nozzles.set(car.call,end)
+    line(gear,{x:q.x,y:y+.6,z:q.z},end,.105,'#eab54f')
+   }else if(car.task==='aid'&&car.remaining<=5){
+    gear(x,y+.74,z,.76,.12,1.96,yaw,'#f7b148')
+    gear(x,y+.94,z,.52,.32,1.49,yaw,'#b4dbea')
+    gear(x+.81*Math.sin(yaw),y+.95,z+.81*Math.cos(yaw),.26,.26,.27,yaw,'#cc9471')
+   }else if(car.task==='patrol'){
+    for(const sign of [-1,1])for(let i=0;i<3;i++)gear(q.x+sign*3*Math.sin(q.yaw),y+.12+i*.19,q.z+sign*3*Math.cos(q.yaw),.45-i*.12,.19,.45-i*.12,0,i===1?'#fefdf2':'#ff7135')
+   }
+  }
+  responders(crew,2);gear.flush()
   for(const {site:p,e} of fires){
    const engine=units.get(e.id),working=engine?.state==='service'&&engine.task==='rescue'
    const strength=working?Math.max(.05,Math.min(1,engine.remaining/(engine.remaining+m.time-engine.stopTime))):1
@@ -158,11 +186,11 @@ export function civicView(scene,m,state,cam,selectCall){
    }
    if(!working)continue
    // A continuous arc from the parked engine to the burning facade.
-   const q=engine.pos,origin={x:q.x,y:(q.y+.19)*amp+2.52,z:q.z}
+   const q=engine.pos,origin=nozzles.get(e.id)||{x:q.x,y:(q.y+.19)*amp+2.52,z:q.z}
    let prev=origin
    for(let i=1;i<=16;i++){
     const t=i/16
-    const point={x:q.x+(x-q.x+Math.sin(m.time*2))*t,z:q.z+(z-q.z+Math.cos(m.time*2))*t,
+    const point={x:origin.x+(x-origin.x+Math.sin(m.time*2))*t,z:origin.z+(z-origin.z+Math.cos(m.time*2))*t,
      y:origin.y+(y+1+3*strength-origin.y)*t+8*t*(1-t)}
     line(spray,prev,point,.14,i%3?'#96e4ff':'#d9f7ff')
     prev=point
@@ -193,6 +221,6 @@ export function civicView(scene,m,state,cam,selectCall){
    }
    for(let i=count;i<markers.length;i++)markers[i].hidden=true
   }
-  return changed||!!(m.city.rate&&state.dist<1.5&&(rotors.length||fires.length))
+  return changed||!!(m.city.rate&&state.dist<1.5&&(rotors.length||fires.length||crew.length))
  }
 }

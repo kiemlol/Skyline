@@ -1,3 +1,4 @@
+import {checkUrban} from './access.js'
 import {newServices,validateServices,reserve,refresh} from './civic-data.js'
 import {District,validateDistrict} from './district.js'
 import {types,graph,profile,distance,plan} from './roads.js'
@@ -8,30 +9,39 @@ export function initial(managed=false,land={version:2,points:[]}){
  return {version:3,managed,cash:money,calendar:6.75/24,elapsed:0,rate:1,roads:[],land}
 }
 function validateJourneys(m,bad){
+ checkUrban(m.urban,bad)
  const int=Number.isSafeInteger,finite=Number.isFinite
  const table=(a,max)=>Array.isArray(a)&&a.length<=max
- const address=id=>int(id)||typeof id==='string'&&/^(west|east|g[-0-9/]+|b[-0-9/]+_[-0-9/]+)$/.test(id)
+ if(m.families){
+  const f=m.families
+  if(![f.day,f.sales,f.weddings,f.changes,f.relocations].every(int)||!table(f.moves,40000)||!table(f.married,40000)||!table(f.children,40000)||
+   f.moves.some(r=>!table(r,2)||r.length!==2||!r.every(int))||!f.married.every(int)||
+   f.children.some(r=>!table(r,2)||!int(r[0])||!int(r[1]?.family)||!int(r[1]?.day)))bad()
+ }
+ const address=id=>int(id)||typeof id==='string'&&/^(west|east|s[0-9]+|p[-0-9/]+|g[-0-9/]+|b[-0-9/]+_[-0-9/]+)$/.test(id)
  const point=p=>p&&[p.x,p.y,p.z,p.yaw].every(finite)
  if(m.departures!=null&&(!int(m.departures)||m.departures<0))bad()
  if(!finite(m.time)||!int(m.seq)||m.seq<0||!int(m.cursor)||m.cursor<0||
   !table(m.people,40000)||!table(m.journeys,52000)||!table(m.homes,530000))bad()
  for(const r of m.homes)if(!table(r,2)||r.length!==2||!int(r[0])||!int(r[1])||r[1]<0||r[1]>5000)bad()
- for(const r of m.people)if(!table(r,15)||![9,15].includes(r.length)||!int(r[0])||r[1]!=null&&!int(r[1])||!r.slice(2).every(finite))bad()
- const tasks={regional:['visit','exit'],civic:['collect','unload','aid','admit','discharge','rescue','patrol','return'],person:['study','board','ride','work','shop','home'],freight:['load','drop','export','return'],bus:['bus']}
+ for(const r of m.people)if(!table(r,17)||![9,15,17].includes(r.length)||!int(r[0])||r[1]!=null&&!int(r[1])||!r.slice(2).every(finite))bad()
+ const tasks={regional:['visit','exit'],civic:['collect','unload','aid','admit','discharge','rescue','patrol','return'],person:['park','pickup','leisure','study','board','ride','work','shop','home'],freight:['load','drop','export','return'],bus:['bus']}
  const states=['drive','walk','leaving','parking','queue','blocked','service','waiting','riding']
  const seen=new Set()
  for(const v of m.journeys){
   if(!v||!int(v.id)||v.id<1||v.id>m.seq||seen.has(v.id)||!int(v.model)||v.model<0||v.model>59||
    !Object.hasOwn(tasks,v.kind)||!states.includes(v.state)||!address(v.origin)||!point(v.pos)||
-   !table(v.plan,8)||!int(v.stage)||v.stage<0||v.stage>=v.plan.length||
+   !table(v.plan,12)||!int(v.stage)||v.stage<0||v.stage>=v.plan.length||
    v.plan.some(a=>!a||!address(a.id)||!tasks[v.kind].includes(a.task))||
    !table(v.history,8)||v.history.some(a=>!table(a,2)||!finite(a[0])||typeof a[1]!=='string')||
    ![v.distance,v.speed,v.cruise,v.pace,v.cargo,v.purchases].every(finite))bad()
+  if(v.crash!=null&&!int(v.crash)||v.bay!=null&&!address(v.bay)||v.parked&&!point(v.parked)||
+     v.line!=null&&!int(v.line)||v.dir!=null&&![1,-1].includes(v.dir))bad()
   if(v.special!=null&&!['garbage','fire','ambulance','school','police'].includes(v.special))bad()
   if(v.kind==='civic'&&!v.special)bad()
   if(v.kind==='regional'&&(!int(v.units)||!['coach','haul','visitor','transit'].includes(v.merchant)))bad()
   seen.add(v.id)
-  if(v.kind==='person'&&!int(v.person)||v.kind==='bus'&&v.plan.length!==2||
+  if(v.kind==='person'&&!int(v.person)||v.kind==='bus'&&(v.plan.length<2||v.plan.length>8)||
      v.kind==='freight'&&(!int(v.units)||!int(v.order)||v.cargo>v.units))bad()
   if(v.change&&(![v.change.length,v.change.start,v.change.from].every(finite)||v.change.length<=0))bad()
   if(v.state==='service'&&!finite(v.remaining)||v.state==='walk'&&!finite(v.u))bad()

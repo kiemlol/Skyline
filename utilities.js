@@ -131,6 +131,8 @@ export function utilities(m,dt=0){
  }
  if(day)s.pollution=s.pollution.filter(p=>{p[1]-=dt*1.4;p[2]*=Math.exp(-dt/96);return p[2]>.01&&p[1]>-31000})
  const alert=new Set(s.events.filter(v=>v.kind==='fire').map(v=>v.site))
+ s.damage=(s.damage||[]).filter(([id,until])=>m.addresses.has(id)&&(alert.has(id)||until>m.time))
+ const damage=new Map(s.damage.map(([id,,level])=>[id,level]))
  for(const a of sites){
   if(a.meta){
    if(!a.water&&a.meta.group>1)a.capacity=0
@@ -143,7 +145,8 @@ export function utilities(m,dt=0){
   a.polluted=m.plants.some(f=>f.kind==='dump'&&f.b.store>0&&distance(f.point,a.point)<Math.min(190,65+f.b.store))
   u.unsafe+=Number(a.dirty)
   a.burning=alert.has(a.id)
-  a.running=a.power&&a.water&&!a.burning
+  a.site.ruined=damage.get(a.id)||0
+  a.running=a.power&&a.water&&!a.burning&&!a.site.ruined
   a.site.inService=a.running
   const amount=Math.min(800,(m.bins.get(a.id)??(m.city.showcase?20+a.id%48:0))+day*(1+(m.households.get(a.id)||0)*.9+a.site.w*a.site.d*(a.zone===6?2.4:.34)))
   m.bins.set(a.id,amount)
@@ -157,7 +160,7 @@ export function utilities(m,dt=0){
   if(f.kind==='recycle')s.totals.recycled+=done
  }
  m.city.district.night=night
- const key=[night,u.lit,u.count,s.cuts[0].join(),u.power].join('/')
+ const key=[s.damage.join(),night,u.lit,u.count,s.cuts[0].join(),u.power].join('/')
  if(m.lightKey!==key){m.lightKey=key;m.city.district.lightRevision=(m.city.district.lightRevision||0)+1}
 }
 export function book(s,field,amount,c){

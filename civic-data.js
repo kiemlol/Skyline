@@ -28,7 +28,7 @@ export const school=age=>age<3?null:age<6?'nursery':age<11?'primary':age<18?'hig
 export const blankAccounts=()=>({income:0,expense:0,interest:0,capital:0,paid:0})
 export function newServices(){
  return {version:1,next:1,buildings:[],cuts:[[],[]],rates:[8,10,10],budget:[100,100,100,100,100,100],
-  debt:0,ledger:blankAccounts(),history:[],events:[],pollution:[],bins:[],pulse:0,prevDay:-1,
+  debt:0,ledger:blankAccounts(),damage:[],history:[],events:[],pollution:[],bins:[],pulse:0,prevDay:-1,
   totals:{garbage:0,treated:0,fires:0,arrests:0,classes:0,graduates:0,recycled:0,spread:0}}
 }
 export function validateServices(s,bad){
@@ -46,7 +46,8 @@ export function validateServices(s,bad){
   if(!b||!kinds.includes(b.kind)||!Number.isSafeInteger(b.id)||b.id>=s.next||ids.has(b.id)||![b.x,b.z,b.store].every(n))bad()
   ids.add(b.id)
  }
- for(const e of s.events)if(!e||!['fire','police','ambulance'].includes(e.kind)||![e.id,e.at,e.site].every(n)||e.person!=null&&!n(e.person))bad()
+ if(s.damage!=null&&(!arr(s.damage,5000)||s.damage.some(a=>!arr(a,3)||a.length!==3||!a.every(n))))bad()
+ for(const e of s.events)if(!e||e.crash!=null&&!n(e.crash)||!['fire','police','ambulance'].includes(e.kind)||![e.id,e.at,e.site].every(n)||e.person!=null&&!n(e.person))bad()
 }
 export const keyRoad=l=>[l.a.id,l.b.id].sort().join(':')
 export function parcel(d,p,allowZone=false){

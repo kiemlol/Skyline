@@ -1,3 +1,5 @@
+import {households,newBook} from './households.js'
+import {dynamics} from './driving.js'
 import {manoeuvre,transferPose} from './steering.js'
 import {civicSpecs} from './civic-fleet.js'
 import {serve} from './civic.js'
@@ -7,14 +9,14 @@ import {clamp,nearestPoint,sample,place,along,connector} from './lanes.js'
 import {entrance,footways} from './footpaths.js'
 import {fleetSpecs} from './fleet.js'
 
-export const actions={visit:'Ghé mua sắm',exit:'Đi liên tỉnh',
+export const actions={park:'Tìm chỗ đỗ',pickup:'Lấy xe',leisure:'Đi chơi',visit:'Ghé mua sắm',exit:'Đi liên tỉnh',
  collect:'Đi thu rác',unload:'Đến điểm xử lý',aid:'Đến đón bệnh nhân',admit:'Đến cơ sở y tế',discharge:'Đưa người bệnh về',rescue:'Đi cứu hỏa',patrol:'Đi xử lý tin báo',study:'Đi học',
  work:'Đi làm',shop:'Mua sắm',home:'Về nhà',load:'Đến lấy hàng',drop:'Giao hàng',
  export:'Xuất hàng',return:'Về bãi xe',bus:'Đón trả khách',board:'Ra trạm',ride:'Đi xe buýt'
 }
-const service={visit:'Đang mua sắm',exit:'Rời thành phố',collect:'Đang thu rác',unload:'Đang đổ rác',aid:'Sơ cứu',admit:'Đang điều trị',discharge:'Đã về nhà',rescue:'Đang chữa cháy',patrol:'Xử lý tin báo',study:'Đang học',work:'Đang làm việc',shop:'Chọn hàng',home:'Đã về nhà',load:'Đang bốc hàng',drop:'Đang dỡ hàng',
+const service={park:'Đỗ xe',pickup:'Lấy xe',leisure:'Giải trí',visit:'Đang mua sắm',exit:'Rời thành phố',collect:'Đang thu rác',unload:'Đang đổ rác',aid:'Sơ cứu',admit:'Đang điều trị',discharge:'Đã về nhà',rescue:'Đang chữa cháy',patrol:'Xử lý tin báo',study:'Đang học',work:'Đang làm việc',shop:'Chọn hàng',home:'Đã về nhà',load:'Đang bốc hàng',drop:'Đang dỡ hàng',
  export:'Dỡ hàng xuất',return:'Đã về bãi',bus:'Đón trả khách',board:'Chờ xe buýt',ride:'Đang trên xe'}
-const wait={visit:12,exit:1.5,collect:3,unload:5,aid:10,admit:30,discharge:3,rescue:21,patrol:18,study:90,load:4,drop:3,export:4,return:3,home:2,shop:5,bus:5,board:0,ride:0,work:30}
+const wait={park:1,pickup:1,leisure:18,visit:12,exit:1.5,collect:3,unload:5,aid:10,admit:30,discharge:3,rescue:21,patrol:18,study:90,load:4,drop:3,export:4,return:3,home:2,shop:5,bus:5,board:0,ride:0,work:30}
 export const minute=h=>String(Math.floor(h)%24).padStart(2,'0')+':'+String(Math.floor(h*60)%60).padStart(2,'0')
 export function status(v){
  if(!v)return 'Ở nhà'
@@ -34,12 +36,14 @@ export function status(v){
 const mix=n=>{n=Math.imul(n^(n>>>16),0x7feb352d);n=Math.imul(n^(n>>>15),0x846ca68b);return (n^(n>>>16))>>>0}
 const same=(a,b)=>a?.id===b?.id
 const stats=()=>({trips:0,delivered:0,imports:0,exports:0,sold:0,shifts:0,home:0,stockouts:0,produced:0,rides:0,orders:0,regional:0,passengers:0,throughCargo:0})
-const savedFields=['diverted','change','special','base','patient','call','called','response','urgent','id','model','kind','plan','stage','state','pos','distance','speed','cruise','lane','targetLane','u','index','passed','wait','turn','brake','cargo','units','remaining','transfer','progress','pace','started','history','result','retry','alongRoad','boarded','crossing','shiftEnd','purchases','order','blockedAt','resume','legDistance','merchant','homeBound','departed','stopTime']
+const savedFields=['crash','line','dir','bay','parked','diverted','change','special','base','patient','call','called','response','urgent','id','model','kind','plan','stage','state','pos','distance','speed','cruise','lane','targetLane','u','index','passed','wait','turn','brake','cargo','units','remaining','transfer','progress','pace','started','history','result','retry','alongRoad','boarded','crossing','shiftEnd','purchases','order','blockedAt','resume','legDistance','merchant','homeBound','departed','stopTime']
 const numeric=n=>Number.isFinite(n)&&n>=0
 export class Journeys{
  get hour(){return (this.city.calendar%1)*24}
  get day(){return Math.floor(this.city.calendar)}
  reset(old){
+  this.familyBook=structuredClone(old?.families||newBook(this.day))
+  this.personId=(home,i)=>mix(home+i*1033)
   this.tracks=new Map();this.profiles=new Map();this.cars=[];this.walkers=[]
   this.time=numeric(old?.time)?old.time:this.city.elapsed*120
   this.stock=new Map(old?.stock||[])
@@ -51,7 +55,7 @@ export class Journeys{
   this.records=old?.schema===2?new Map(old.people.map(row=>[row[0],row])):null
  }
  save(){
-  const people=this.residents.map(p=>[p.id,p.work?.id??null,p.workDay,p.shopDay,p.cash,p.food,p.shifts,p.lastHome,p.ate,p.health,p.education,p.lessons,p.schoolDay,p.birth,p.age])
+  const people=this.residents.map(p=>[p.id,p.work?.id??null,p.workDay,p.shopDay,p.cash,p.food,p.shifts,p.lastHome,p.ate,p.health,p.education,p.lessons,p.schoolDay,p.birth,p.age,p.vehicle??0,p.leisureDay??-1])
   if(this.city.services)this.city.services.bins=[...this.bins]
   const journeys=[]
   for(const v of this.tracks.values()){
@@ -62,7 +66,7 @@ export class Journeys{
    if(!['parking','leaving'].includes(row.state)&&row.resume!=='parking')delete row.transfer
    journeys.push(structuredClone(row))
   }
-  return {schema:2,departures:this.departures,homes:[...this.households],time:this.time,seq:this.seq,cursor:this.cursor,stock:[...this.stock],totals:{...this.totals},people,journeys}
+  return {schema:2,families:structuredClone(this.familyBook),urban:structuredClone(this.urban),departures:this.departures,homes:[...this.households],time:this.time,seq:this.seq,cursor:this.cursor,stock:[...this.stock],totals:{...this.totals},people,journeys}
  }
  restore(rows){
   for(const row of rows){
@@ -85,7 +89,7 @@ export class Journeys{
     }
     v.path=path;this.enter(v,row.index)
     for(const k of ['lane','targetLane','u','pos','wait','change'])v[k]=row[k]
-    if(row.joining&&v.next)v.join=connector(v.leg.a,v.lane,v.next.a,this.laneFor(path,v.index+1,v.model))
+    if(row.joining&&v.next)v.join=connector(v.leg.a,v.lane,v.next.a,this.laneFor(path,v.index+1,v.model),dynamics(v).radius)
     this.cars.push(v)
    }else if(v.state==='walk'){
     const path=this.places.has(origin.id)&&this.footpath(origin,dest,600)
@@ -96,14 +100,15 @@ export class Journeys{
  }
  refreshPlaces(){
   this.places=new Map(this.addresses)
-  for(const a of this.gates.concat(this.stops,this.portals))this.places.set(a.id,a)
+  for(const a of this.gates.concat(this.stops,this.portals,this.parks))this.places.set(a.id,a)
   for(const a of this.places.values()){
    const l=this.map.links[a.edge]
-   a.component=l.component;a.point=entrance(this.map,a)
+   a.component=l.component;a.point??=entrance(this.map,a)
   }
   this.footpath=footways(this.map)
   // Each pair is a return service with fixed terminals and a fixed vehicle.
-  const left=this.stops.filter(s=>!this.map.links[s.edge].pts.some(p=>p.wet))
+  for(const a of this.autoStops)a.mate=null
+  const left=this.autoStops.filter(s=>!this.map.links[s.edge].pts.some(p=>p.wet))
   this.lines=[]
   while(left.length>1){
    const a=left.shift()
@@ -140,9 +145,15 @@ export class Journeys{
      p.lessons=row?.[11]??0;p.schoolDay=row?.[12]??-1;p.birth=row?.[13]??this.day;p.age=row?.[14]??p.age
     }
     if(this.day-p.birth>=12){p.age+=Math.floor((this.day-p.birth)/12);p.birth=this.day}
+    p.nativeHome=home.id;p.family=this.personId(home.id,Math.floor(i/4)*4)
+    p.vehicle??=row?.[15]??(p.age<18||id%8===0?0:id%10<6?1:2)
+    p.leisureDay??=row?.[16]??-1
     p.home=home
     p.shift=6.25+(id%166)/60
     p.work=this.addresses.get(p.work?.id??row?.[1])
+    if(!p.trip&&p.work&&this.day>this.familyBook.day&&(p.work.running===false&&this.city.services||distance(p.work.point,home.point)>1500&&(id+this.day)%21===0)){
+     p.work=null;this.familyBook.changes++
+    }
     if(p.age>63||!p.work?.slots||p.work.component!==home.component&&!p.trip)p.work=null
     else p.work.slots--
     people.push(p);here.set(id,p)
@@ -150,6 +161,7 @@ export class Journeys{
   }
   this.records=null
   this.residents=people;this.profiles=here
+  households(this)
   const gcd=(a,b)=>b?gcd(b,a%b):a
   this.stride=Math.max(1,Math.floor(people.length*.381966))
   while(people.length&&gcd(this.stride,people.length)!==1)this.stride++
@@ -318,6 +330,7 @@ export class Journeys{
   v.state='service';v.speed=0;v.turn=0;v.stopTime=this.time
   if(v.urgent&&v.response==null)v.response=this.time-v.called
   v.remaining=['work','study'].includes(v.task)?Math.max(24,(v.shiftEnd-this.city.calendar)*720):wait[v.task]
+  if(v.task==='park')v.parked={...v.pos}
   if(v.task==='work')this.staff.set(v.dest.id,(this.staff.get(v.dest.id)||0)+1)
   if(v.task==='bus')this.busStop(v)
   this.record(v,service[v.task]+' · '+v.dest.name)
@@ -332,12 +345,27 @@ export class Journeys{
   v.state='parking';v.transfer=manoeuvre(v.pos,to,false)
  }
  busStop(bus){
+  let load=0
   for(const w of this.tracks.values()){
-   if(w.state==='riding'&&w.boarded===bus.id&&same(w.dest,bus.dest)){
-    this.totals.rides++;w.boarded=null;w.origin=w.dest;w.stage++;this.start(w)
-   }else if(w.state==='waiting'&&same(w.origin,bus.dest)&&w.dest?.id===bus.dest.mate){
-    w.state='riding';w.boarded=bus.id;this.record(w,'Lên xe buýt')
-   }
+   if(w.state!=='riding'||w.boarded!==bus.id)continue
+   if(!same(w.dest,bus.dest)){load++;continue}
+   this.totals.rides++;w.boarded=null;w.origin=w.dest;w.stage++;this.start(w)
+  }
+  if(bus.line&&bus.stage===0&&bus.dir===-1)return
+  const dir=bus.stage===0?1:bus.stage===bus.plan.length-1?-1:bus.dir||1
+  for(const w of this.tracks.values()){
+   if(w.state!=='waiting'||!same(w.origin,bus.dest))continue
+   const leg=w.plan[w.stage]
+   if((leg.line||0)!==(bus.line||0))continue
+   const index=bus.plan.findIndex(step=>step.id===w.dest.id)
+   if(index<0||(index-bus.stage)*dir<=0)continue
+   if(load>=this.urban.seats){this.urban.denied++;continue}
+   const fare=Math.min(this.urban.fare,w.person.cash)
+   w.person.cash-=fare;this.urban.revenue+=fare
+   if(this.city.managed)this.city.cash+=fare/1000
+   if(w.plan[w.stage-1]?.task==='ride')this.urban.transfers++
+   w.state='riding';w.boarded=bus.id;w.pos=bus.pos;load++
+   this.record(w,'Lên xe buýt · '+fare+'.000 ₫')
   }
  }
  finishService(v){
@@ -373,6 +401,9 @@ export class Journeys{
     if(!quantity)t.stockouts++
     this.record(v,a.running===false?'Cửa hàng mất điện hoặc nước':quantity?'Không đủ tiền':'Hết hàng')
    }
+  }else if(v.task==='leisure'){
+   p.cash=Math.max(0,p.cash-20);p.health=Math.min(100,p.health+1)
+   this.record(v,'Đã nghỉ ngơi và ăn uống')
   }else if(v.task==='work'){
    this.staff.set(a.id,Math.max(0,(this.staff.get(a.id)||0)-1))
    const paid=a.running!==false
@@ -384,8 +415,12 @@ export class Journeys{
   }else if(v.task==='home'){
    p.lastHome=this.day;p.food+=v.purchases;t.home++
   }
+  if(v.task==='pickup'){v.pos=v.parked||entrance(this.map,a,true);v.parked=null;v.bay=null}
   if(v.kind==='bus'){
-   v.origin=a;v.stage=1-v.stage;this.start(v);return
+   if(v.line&&v.stage===0&&v.dir===-1){v.state='done';v.remaining=4;v.result='Đã về bến';return}
+   if(!v.stage)v.dir=1
+   if(v.stage===v.plan.length-1)v.dir=-1
+   v.origin=a;v.stage+=v.dir;this.start(v);return
   }
   if(++v.stage===v.plan.length){
    v.state='done';v.result=v.kind==='regional'?'Đã rời thành phố':v.kind==='civic'?'Đã về trạm':v.task==='return'?'Đã về bãi':v.purchases?'Đã mang hàng về nhà':'Đã về nhà'

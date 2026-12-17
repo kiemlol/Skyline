@@ -5,7 +5,8 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite --host 0.0.0.0 --port 3000",
-    "test": "node tools/check.mjs && node tools/check-editor.mjs && node tools/check-roads.mjs && node tools/check-bends.mjs && node tools/check-joins.mjs && node tools/check-controls.mjs && node tools/check-scene.mjs && node tools/check-zones.mjs && node tools/check-planning.mjs && node tools/check-architecture.mjs && node tools/check-people.mjs && node tools/check-journeys.mjs && node tools/check-regional.mjs && node tools/check-steering.mjs && node tools/check-traffic.mjs && node tools/check-mobility-ui.mjs && node tools/check-services.mjs && node tools/check-civic-ui.mjs"
+    "test": "node tools/check.mjs && node tools/check-editor.mjs && node tools/check-roads.mjs && node tools/check-bends.mjs && node tools/check-joins.mjs && node tools/check-controls.mjs && node tools/check-scene.mjs && node tools/check-zones.mjs && node tools/check-planning.mjs && node tools/check-architecture.mjs && node tools/check-people.mjs && node tools/check-journeys.mjs && node tools/check-regional.mjs && node tools/check-steering.mjs && node tools/check-traffic.mjs && node tools/check-mobility-ui.mjs && node tools/check-services.mjs && node tools/check-civic-ui.mjs && node tools/check-life.mjs",
+    "test:scale": "node tools/check-scale.mjs"
   },
   "keywords": [],
   "author": "",

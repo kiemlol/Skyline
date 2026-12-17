@@ -30,7 +30,7 @@ export function walkPhase(node,id,t){
  if(node.rule!=='signal')return true
  if(node.priority?.until>t)return false
  const cycle=node.trunk?48:24,phase=((t+node.delay)%cycle+cycle)%cycle
- const start=node.axes.get(id)?0:node.trunk?22:11
+ const start=node.axes.get(id)?0:node.split??(node.trunk?22:11)
  return phase>=start&&phase<start+3
 }
 export function lightState(node,id,t){
@@ -41,7 +41,7 @@ export function lightState(node,id,t){
   return t<p.until-1.9?'green':'amber'
  }
  const axis=node.axes.get(id)
- const cut=node.trunk?22:11,cycle=node.trunk?48:24
+ const cut=node.split??(node.trunk?22:11),cycle=node.trunk?48:24
  const phase=((t+node.delay)%cycle+cycle)%cycle
  const u=axis?phase-cut:phase,end=axis?cycle-cut:cut
  return u<0||u>=end-.65?'red':u<end-1.9?'green':'amber'
@@ -218,7 +218,7 @@ export function laneMap(city){
  return {nodes,links,arcs,route,refresh,dispose:()=>worker?.terminate(),get background(){return !!worker}}
 }
 // Join consecutive lanes at the same mouths as the rendered pavement.
-export function connector(a,lane,b,nextLane){
+export function connector(a,lane,b,nextLane,radius=5.6){
  const p=place(a,a.len,lane),q=place(b,0,nextLane),n=a.to
  const pts=[p],span=distance(p,q)
  if(n.rule==='circle'){
@@ -231,7 +231,7 @@ export function connector(a,lane,b,nextLane){
    pts.push({x:n.x+Math.cos(ang)*r,z:n.z+Math.sin(ang)*r,y:p.y+(q.y-p.y)*i/steps})
   }
  }else if(span>.18){
-  const h=span*(a.link===b.link?.68:.40)
+  const h=span*(a.link===b.link?.68:clamp(.36+(radius-3)*.015,.34,.51))
   for(let i=1;i<9;i++){
    const t=i/9,u=1-t,f=t*t*(3-2*t)
    pts.push({x:p.x+(q.x-p.x)*f+3*t*u*h*(u*Math.sin(p.yaw)-t*Math.sin(q.yaw)),
